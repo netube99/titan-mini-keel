@@ -1,0 +1,32 @@
+#ifndef BSP_BOARDS_TITAN_MINI_CM33_BOARD_MEMMAP_H
+#define BSP_BOARDS_TITAN_MINI_CM33_BOARD_MEMMAP_H
+
+#include "bsp/boards/common/titan_mini_memmap.h"
+
+/* CPU1 (Cortex-M33) active physical bounds (256 KB Flash, 256 KB SRAM). */
+#define PHYS_FLASH_ORIGIN TITAN_CM33_FLASH_ORIGIN
+#define PHYS_FLASH_SIZE TITAN_CM33_FLASH_SIZE
+#define PHYS_RAM_ORIGIN TITAN_CM33_RAM_ORIGIN
+#define PHYS_RAM_SIZE TITAN_CM33_RAM_SIZE
+#define KEEL_FLASH_PAGE_SIZE TITAN_FLASH_PAGE_SIZE
+#define KEEL_VTOR_ALIGN TITAN_VTOR_ALIGN
+#define KEEL_FAULT_RAM_SIZE TITAN_FAULT_RAM_SIZE
+#define KEEL_MIN_STACK_SIZE TITAN_CM33_MIN_STACK
+
+#if defined(KEEL_TARGET_SLOT)
+#error "KEEL_TARGET_SLOT is not defined for titan_mini_cm33 (uses full CPU1 Flash partition)"
+#else
+#define KEEL_ACTIVE_FLASH_ORIGIN PHYS_FLASH_ORIGIN
+#define KEEL_ACTIVE_FLASH_SIZE PHYS_FLASH_SIZE
+#endif
+
+#ifndef __LINKER__
+KEEL_STATIC_ASSERT((KEEL_ACTIVE_FLASH_ORIGIN + KEEL_ACTIVE_FLASH_SIZE) <=
+                       (TITAN_FLASH_ORIGIN + TITAN_FLASH_SIZE),
+                   "CPU1 active slot exceeds physical Flash");
+KEEL_STATIC_ASSERT((KEEL_MIN_STACK_SIZE % 8u) == 0u, "CPU1 stack size must be 8 B aligned");
+KEEL_STATIC_ASSERT((KEEL_MIN_STACK_SIZE + KEEL_FAULT_RAM_SIZE) < PHYS_RAM_SIZE,
+                   "CPU1 stack and fault RAM must fit inside CPU1 SRAM");
+#endif /* __LINKER__ */
+
+#endif /* BSP_BOARDS_TITAN_MINI_CM33_BOARD_MEMMAP_H */

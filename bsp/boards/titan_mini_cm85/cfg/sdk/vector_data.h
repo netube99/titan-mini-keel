@@ -1,0 +1,12 @@
+#ifndef VECTOR_DATA_H
+#define VECTOR_DATA_H
+
+#ifndef VECTOR_DATA_IRQ_COUNT
+#define VECTOR_DATA_IRQ_COUNT (0)
+#endif
+
+#ifndef BSP_ICU_VECTOR_NUM_ENTRIES
+#define BSP_ICU_VECTOR_NUM_ENTRIES (1)
+#endif
+
+#endif /* VECTOR_DATA_H */

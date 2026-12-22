@@ -60,53 +60,36 @@
       }
     },
     {
-      "name": "demo_l021_blinky",
-      "displayName": "AT-START-L021 baremetal blinky (full Flash)",
+      "name": "titan_mini_cm85_blinky",
+      "displayName": "Titan Mini CPU0 (Cortex-M85) baremetal blinky + IPC supervisor",
       "inherits": "_base_arm_gcc",
       "cacheVariables": {
-        "KEEL_BOARD": "demo_at_start_l021",
-        "KEEL_TARGET": "demo_blinky"
+        "KEEL_BOARD": "titan_mini_cm85",
+        "KEEL_TARGET": "cm85_blinky"
       },
       "vendor": {
         "keel": {
           "requires": {
             "tools": ["arm-none-eabi-gcc"],
-            "submodules": ["third_party/at32l021_sdk"]
+            "submodules": ["third_party/sdk-bsp-ra8p1-titan-mini"]
           }
         }
       }
     },
     {
-      "name": "demo_l021_boot",
-      "displayName": "AT-START-L021 minimal boot slot (12 KB)",
+      "name": "titan_mini_cm85_rtos",
+      "displayName": "Titan Mini CPU0 (Cortex-M85) FreeRTOS + UART/RTT + IPC",
       "inherits": "_base_arm_gcc",
       "cacheVariables": {
-        "KEEL_BOARD": "demo_at_start_l021",
-        "KEEL_TARGET": "demo_boot"
-      },
-      "vendor": {
-        "keel": {
-          "requires": {
-            "tools": ["arm-none-eabi-gcc"],
-            "submodules": ["third_party/at32l021_sdk"]
-          }
-        }
-      }
-    },
-    {
-      "name": "demo_l021_rtos",
-      "displayName": "AT-START-L021 FreeRTOS app slot (52 KB, UART+RTT)",
-      "inherits": "_base_arm_gcc",
-      "cacheVariables": {
-        "KEEL_BOARD": "demo_at_start_l021",
-        "KEEL_TARGET": "demo_rtos"
+        "KEEL_BOARD": "titan_mini_cm85",
+        "KEEL_TARGET": "cm85_rtos"
       },
       "vendor": {
         "keel": {
           "requires": {
             "tools": ["arm-none-eabi-gcc"],
             "submodules": [
-              "third_party/at32l021_sdk",
+              "third_party/sdk-bsp-ra8p1-titan-mini",
               "third_party/freertos_kernel",
               "third_party/segger_rtt"
             ]
@@ -115,56 +98,18 @@
       }
     },
     {
-      "name": "demo_f437_blinky",
-      "displayName": "AT-START-F437 baremetal blinky (full Flash)",
+      "name": "titan_mini_cm33_worker",
+      "displayName": "Titan Mini CPU1 (Cortex-M33) baremetal IPC worker",
       "inherits": "_base_arm_gcc",
       "cacheVariables": {
-        "KEEL_BOARD": "demo_at_start_f437",
-        "KEEL_TARGET": "demo_blinky"
+        "KEEL_BOARD": "titan_mini_cm33",
+        "KEEL_TARGET": "cm33_worker"
       },
       "vendor": {
         "keel": {
           "requires": {
             "tools": ["arm-none-eabi-gcc"],
-            "submodules": ["third_party/at32f435_437_sdk"]
-          }
-        }
-      }
-    },
-    {
-      "name": "demo_f437_boot",
-      "displayName": "AT-START-F437 minimal boot slot (32 KB)",
-      "inherits": "_base_arm_gcc",
-      "cacheVariables": {
-        "KEEL_BOARD": "demo_at_start_f437",
-        "KEEL_TARGET": "demo_boot"
-      },
-      "vendor": {
-        "keel": {
-          "requires": {
-            "tools": ["arm-none-eabi-gcc"],
-            "submodules": ["third_party/at32f435_437_sdk"]
-          }
-        }
-      }
-    },
-    {
-      "name": "demo_f437_rtos",
-      "displayName": "AT-START-F437 FreeRTOS app slot (4000 KB, UART+RTT)",
-      "inherits": "_base_arm_gcc",
-      "cacheVariables": {
-        "KEEL_BOARD": "demo_at_start_f437",
-        "KEEL_TARGET": "demo_rtos"
-      },
-      "vendor": {
-        "keel": {
-          "requires": {
-            "tools": ["arm-none-eabi-gcc"],
-            "submodules": [
-              "third_party/at32f435_437_sdk",
-              "third_party/freertos_kernel",
-              "third_party/segger_rtt"
-            ]
+            "submodules": ["third_party/sdk-bsp-ra8p1-titan-mini"]
           }
         }
       }
@@ -175,11 +120,8 @@
     { "name": "host_tests_asan", "configurePreset": "host_tests_asan" },
     { "name": "host_tests_tsan", "configurePreset": "host_tests_tsan" },
     { "name": "host_tests_freertos", "configurePreset": "host_tests_freertos" },
-    { "name": "demo_l021_blinky", "configurePreset": "demo_l021_blinky" },
-    { "name": "demo_l021_boot", "configurePreset": "demo_l021_boot" },
-    { "name": "demo_l021_rtos", "configurePreset": "demo_l021_rtos" },
-    { "name": "demo_f437_blinky", "configurePreset": "demo_f437_blinky" },
-    { "name": "demo_f437_boot", "configurePreset": "demo_f437_boot" },
-    { "name": "demo_f437_rtos", "configurePreset": "demo_f437_rtos" }
+    { "name": "titan_mini_cm85_blinky", "configurePreset": "titan_mini_cm85_blinky" },
+    { "name": "titan_mini_cm85_rtos", "configurePreset": "titan_mini_cm85_rtos" },
+    { "name": "titan_mini_cm33_worker", "configurePreset": "titan_mini_cm33_worker" }
   ]
 }
