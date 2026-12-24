@@ -19,6 +19,10 @@
 #define RT_PI 3.14159265f
 #define RT_FOV 0.60f
 #define RT_SPIN 0.55f
+#define RT_LIGHT_X 1.70f
+#define RT_LIGHT_Y 4.40f
+#define RT_LIGHT_Z 1.10f
+#define RT_LIGHT_R 0.62f
 
 typedef struct
 {
@@ -69,22 +73,22 @@ typedef struct
 } rt_cam_t;
 
 static const rt_mat_t g_mat_ice = {
-    {0.95f, 0.97f, 1.00f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0.10f, 0.50f,
+    {0.70f, 0.80f, 0.94f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0.02f, 0.62f,
 };
 static const rt_mat_t g_mat_leaf = {
-    {0.05f, 0.32f, 0.11f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0.85f, 0.06f,
+    {0.03f, 0.46f, 0.08f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0.85f, 0.04f,
 };
 static const rt_mat_t g_mat_trunk = {
-    {0.28f, 0.13f, 0.05f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0.80f, 0.0f,
+    {0.32f, 0.14f, 0.05f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0.80f, 0.0f,
 };
 static const rt_mat_t g_mat_red = {
-    {0.72f, 0.05f, 0.04f}, {0.0f, 0.0f, 0.0f}, 0.90f, 0.16f, 0.0f,
+    {0.95f, 0.02f, 0.015f}, {0.0f, 0.0f, 0.0f}, 1.0f, 0.035f, 0.0f,
 };
 static const rt_mat_t g_mat_gold = {
-    {0.95f, 0.70f, 0.22f}, {0.0f, 0.0f, 0.0f}, 0.92f, 0.14f, 0.0f,
+    {1.00f, 0.78f, 0.16f}, {0.0f, 0.0f, 0.0f}, 1.0f, 0.03f, 0.0f,
 };
 static const rt_mat_t g_mat_star = {
-    {1.00f, 0.86f, 0.35f}, {0.85f, 0.62f, 0.18f}, 0.40f, 0.18f, 0.0f,
+    {1.00f, 0.90f, 0.40f}, {1.35f, 0.82f, 0.22f}, 0.90f, 0.04f, 0.0f,
 };
 
 static rt_sphere_t g_spheres[RT_SPHERE_COUNT];
@@ -148,6 +152,7 @@ static inline float clampf(float x, float lo, float hi)
     return x;
 }
 
+#ifdef RT_SCENE_HOST
 static inline uint32_t rt_rng_next(uint32_t *state)
 {
     uint32_t x = *state;
@@ -163,14 +168,7 @@ static inline float rt_rand01(uint32_t *state)
 {
     return (float)(rt_rng_next(state) & 0x00FFFFFFu) * (1.0f / 16777216.0f);
 }
-
-static vec3_t rt_rand_unit_vec(uint32_t *rng)
-{
-    float z = (rt_rand01(rng) * 2.0f) - 1.0f;
-    float a = rt_rand01(rng) * (2.0f * RT_PI);
-    float r = sqrtf(clampf(1.0f - (z * z), 0.0f, 1.0f));
-    return v3(r * cosf(a), r * sinf(a), z);
-}
+#endif
 
 static vec3_t rt_to_local(vec3_t w)
 {
@@ -261,10 +259,19 @@ static bool rt_quad(float a, float b, float c, float *t0, float *t1)
 
 static vec3_t rt_sky(vec3_t dir)
 {
-    float t = clampf((dir.y * 0.55f) + 0.45f, 0.0f, 1.0f);
-    vec3_t horizon = v3(0.96f, 0.97f, 0.99f);
-    vec3_t zenith = v3(0.52f, 0.66f, 0.82f);
-    return v3_add(v3_scale(horizon, 1.0f - t), v3_scale(zenith, t));
+    float t = clampf((dir.y * 1.45f) + 0.02f, 0.0f, 1.0f);
+    vec3_t horizon = v3(0.55f, 0.74f, 0.98f);
+    vec3_t zenith = v3(0.04f, 0.16f, 0.58f);
+    vec3_t sun_dir = v3_norm(v3(RT_LIGHT_X, RT_LIGHT_Y, RT_LIGHT_Z));
+    float sun = 0.0f;
+    vec3_t sky = {0};
+
+    t = t * t;
+    sky = v3_add(v3_scale(horizon, 1.0f - t), v3_scale(zenith, t));
+    sun = clampf(v3_dot(dir, sun_dir), 0.0f, 1.0f);
+    sun = sun * sun;
+    sun = sun * sun;
+    return v3_add(sky, v3_scale(v3(0.70f, 0.38f, 0.08f), sun));
 }
 
 static void rt_disk(rt_hit_t *best, vec3_t ro, vec3_t rd, float y, float radius, vec3_t normal,
@@ -417,35 +424,78 @@ static __attribute__((noinline)) rt_hit_t rt_trace(vec3_t ro, vec3_t rd)
     return hit;
 }
 
-static __attribute__((noinline)) vec3_t rt_direct(const rt_hit_t *hit, uint32_t *rng)
+/* Reason: four shadow rays plus a tangent frame must stay off the camera loop's stack. */
+static __attribute__((noinline)) float rt_visibility(vec3_t pos, vec3_t normal, int taps)
 {
-    vec3_t light_pos = v3(1.50f, 3.60f, 1.40f);
-    vec3_t light_col = v3(1.65f, 1.48f, 1.25f);
-    vec3_t jitter = v3_scale(rt_rand_unit_vec(rng), 0.42f);
-    vec3_t to_light = {0};
-    vec3_t ldir = {0};
-    float dist = 0.0f;
-    float ndotl = 0.0f;
-    float weight = 0.0f;
-    rt_hit_t block = {0};
+    static const float k_tap[4][2] = {
+        {0.86f, 0.18f},
+        {-0.18f, 0.86f},
+        {-0.86f, -0.18f},
+        {0.18f, -0.86f},
+    };
+    vec3_t light = v3(RT_LIGHT_X, RT_LIGHT_Y, RT_LIGHT_Z);
+    vec3_t axis = v3_sub(light, pos);
+    float axis_len = sqrtf(v3_dot(axis, axis));
+    vec3_t ldir = v3_scale(axis, 1.0f / axis_len);
+    float ndotl = v3_dot(normal, ldir);
+    vec3_t helper = {0};
+    vec3_t tang = {0};
+    vec3_t bitang = {0};
     vec3_t origin = {0};
+    float vis = 0.0f;
+    int count = taps;
+    int i = 0;
 
-    to_light = v3_sub(v3_add(light_pos, jitter), hit->pos);
-    dist = sqrtf(v3_dot(to_light, to_light));
-    ldir = v3_scale(to_light, 1.0f / dist);
-    ndotl = v3_dot(hit->normal, ldir);
-    if (ndotl <= 0.0f)
+    if ((ndotl <= 0.0f) || (axis_len < 1.0e-4f))
     {
-        return v3(0.0f, 0.0f, 0.0f);
+        return 0.0f;
     }
-    origin = v3_add(hit->pos, v3_scale(hit->normal, 0.004f));
-    block = rt_trace(origin, ldir);
-    if (block.hit && (block.t < dist))
+    helper = (fabsf(ldir.y) < 0.85f) ? v3(0.0f, 1.0f, 0.0f) : v3(1.0f, 0.0f, 0.0f);
+    tang = v3_norm(v3_cross(helper, ldir));
+    bitang = v3_cross(ldir, tang);
+    origin = v3_add(pos, v3_scale(normal, 0.004f));
+    if (count < 1)
     {
-        return v3(0.0f, 0.0f, 0.0f);
+        count = 1;
     }
-    weight = (1.0f - hit->mat->metallic) * (1.0f - (0.45f * hit->mat->spec_bias));
-    return v3_scale(v3_mul(hit->mat->albedo, light_col), ndotl * weight);
+    if (count > 4)
+    {
+        count = 4;
+    }
+    for (i = 0; i < count; i++)
+    {
+        vec3_t sample = v3_add(light, v3_add(v3_scale(tang, k_tap[i][0] * RT_LIGHT_R),
+                                             v3_scale(bitang, k_tap[i][1] * RT_LIGHT_R)));
+        vec3_t delta = v3_sub(sample, origin);
+        float dist = sqrtf(v3_dot(delta, delta));
+        vec3_t dir = v3_scale(delta, 1.0f / dist);
+        rt_hit_t block = {0};
+
+        if (v3_dot(dir, normal) <= 0.0f)
+        {
+            continue;
+        }
+        block = rt_trace(origin, dir);
+        if (!(block.hit && (block.t < dist)))
+        {
+            vis += 1.0f;
+        }
+    }
+    return (vis / (float)count) * ndotl;
+}
+
+static __attribute__((noinline)) vec3_t rt_direct(const rt_hit_t *hit, int taps)
+{
+    float ndotl = rt_visibility(hit->pos, hit->normal, taps);
+    vec3_t light_col = v3(2.90f, 2.10f, 1.15f);
+    vec3_t fill_col = v3(0.18f, 0.28f, 0.55f);
+    float up = clampf((hit->normal.y * 0.5f) + 0.5f, 0.0f, 1.0f);
+    float diffuse_w = (1.0f - hit->mat->metallic) * (1.0f - (0.35f * hit->mat->spec_bias));
+    float fill_w = (0.40f + (0.60f * up)) * (1.0f - (0.55f * hit->mat->metallic));
+    vec3_t sun = v3_scale(v3_mul(hit->mat->albedo, light_col), ndotl * diffuse_w);
+    vec3_t fill = v3_scale(v3_mul(hit->mat->albedo, fill_col), fill_w);
+
+    return v3_add(sun, fill);
 }
 
 static float rt_spec_prob(const rt_hit_t *hit, vec3_t rd)
@@ -456,42 +506,36 @@ static float rt_spec_prob(const rt_hit_t *hit, vec3_t rd)
     float fres = 0.04f + (0.96f * m2 * m2 * m);
     float dielec = hit->mat->spec_bias + ((1.0f - hit->mat->spec_bias) * fres);
     float p = hit->mat->metallic + ((1.0f - hit->mat->metallic) * dielec);
-    return clampf(p, 0.0f, 0.92f);
+    return clampf(p, 0.0f, 0.98f);
 }
 
-static vec3_t rt_bounce_dir(const rt_hit_t *hit, vec3_t rd, uint32_t *rng, bool spec)
+/* Reason: the highlight is a few pixels wide at 65x65; keep it off the shade stack. */
+static __attribute__((noinline)) vec3_t rt_glint(const rt_hit_t *hit, vec3_t rd)
 {
-    vec3_t dir = {0};
-
-    if (spec)
-    {
-        vec3_t refl = v3_sub(rd, v3_scale(hit->normal, 2.0f * v3_dot(rd, hit->normal)));
-        dir = v3_norm(v3_add(refl, v3_scale(rt_rand_unit_vec(rng), hit->mat->roughness)));
-    }
-    else
-    {
-        dir = v3_norm(v3_add(hit->normal, rt_rand_unit_vec(rng)));
-    }
-    if (v3_dot(dir, hit->normal) <= 0.0f)
-    {
-        dir = v3_scale(dir, -1.0f);
-    }
-    return dir;
-}
-
-static vec3_t rt_gain(const rt_mat_t *mat, bool spec)
-{
+    vec3_t light = v3(RT_LIGHT_X, RT_LIGHT_Y, RT_LIGHT_Z);
+    vec3_t ldir = {0};
+    vec3_t halfv = {0};
+    float ndotl = 0.0f;
+    float ndoth = 0.0f;
+    float lobe = 0.0f;
     vec3_t white = v3(1.0f, 1.0f, 1.0f);
+    vec3_t tint = {0};
 
-    if (!spec)
+    if (hit->mat->metallic < 0.50f)
     {
-        return mat->albedo;
+        return v3(0.0f, 0.0f, 0.0f);
     }
-    return v3_add(v3_scale(mat->albedo, mat->metallic), v3_scale(white, 1.0f - mat->metallic));
+    ldir = v3_norm(v3_sub(light, hit->pos));
+    halfv = v3_norm(v3_add(ldir, v3_scale(rd, -1.0f)));
+    ndotl = clampf(v3_dot(hit->normal, ldir), 0.0f, 1.0f);
+    ndoth = clampf(v3_dot(hit->normal, halfv), 0.0f, 1.0f);
+    lobe = powf(ndoth, 22.0f) * ndotl;
+    tint = v3_add(v3_scale(hit->mat->albedo, 0.40f), v3_scale(white, 0.60f));
+    return v3_scale(tint, lobe * 8.0f);
 }
 
-/* Reason: bounce + shadow spills must not merge into the per-pixel camera loop. */
-static __attribute__((noinline)) rt_sample_t rt_shade_ray(vec3_t ro, vec3_t rd, uint32_t *rng)
+/* Reason: the reflection ray must not merge into the per-pixel camera loop. */
+static __attribute__((noinline)) rt_sample_t rt_shade_ray(vec3_t ro, vec3_t rd)
 {
     rt_sample_t out = {0};
     rt_hit_t h1 = rt_trace(ro, rd);
@@ -503,26 +547,37 @@ static __attribute__((noinline)) rt_sample_t rt_shade_ray(vec3_t ro, vec3_t rd, 
     }
 
     {
-        bool spec = rt_rand01(rng) < rt_spec_prob(&h1, rd);
-        vec3_t direct = rt_direct(&h1, rng);
+        float p = rt_spec_prob(&h1, rd);
+        float rough = 0.80f * h1.mat->roughness;
+        vec3_t lit = rt_direct(&h1, 4);
+        vec3_t refl = v3_sub(rd, v3_scale(h1.normal, 2.0f * v3_dot(rd, h1.normal)));
+        vec3_t bdir = v3_norm(v3_add(v3_scale(refl, 1.0f - rough), v3_scale(h1.normal, rough)));
         vec3_t origin = v3_add(h1.pos, v3_scale(h1.normal, 0.004f));
-        vec3_t bdir = rt_bounce_dir(&h1, rd, rng, spec);
-        rt_hit_t h2 = rt_trace(origin, bdir);
-        vec3_t indirect = {0};
+        rt_hit_t h2 = {0};
+        vec3_t bounced = {0};
+        vec3_t white = v3(1.0f, 1.0f, 1.0f);
+        vec3_t spec = v3_add(v3_scale(h1.mat->albedo, h1.mat->metallic),
+                             v3_scale(white, 1.0f - h1.mat->metallic));
+        vec3_t mirror = {0};
 
+        if (v3_dot(bdir, h1.normal) <= 0.0f)
+        {
+            bdir = h1.normal;
+        }
+        h2 = rt_trace(origin, bdir);
         if (!h2.hit)
         {
-            indirect = rt_sky(bdir);
+            bounced = rt_sky(bdir);
         }
         else
         {
-            vec3_t d2 = rt_direct(&h2, rng);
-            vec3_t amb = v3_scale(h2.mat->albedo, 0.08f);
-            indirect = v3_add(h2.mat->emission, v3_add(d2, amb));
+            bounced = v3_add(h2.mat->emission, rt_direct(&h2, 1));
         }
+        /* Replace diffuse with the mirror term. Adding it on top of bright ice hides the tree. */
+        mirror = v3_mul(spec, bounced);
         out.linear =
             v3_add(h1.mat->emission,
-                   v3_add(direct, v3_mul(rt_gain(h1.mat, spec), v3_scale(indirect, 0.82f))));
+                   v3_add(v3_add(v3_scale(lit, 1.0f - p), v3_scale(mirror, p)), rt_glint(&h1, rd)));
         out.normal = h1.normal;
         out.inv_depth = 1.0f / (1.0f + (0.25f * h1.t));
     }
@@ -531,7 +586,12 @@ static __attribute__((noinline)) rt_sample_t rt_shade_ray(vec3_t ro, vec3_t rd, 
 
 static vec3_t rt_tonemap(vec3_t c)
 {
-    return v3(sqrtf(c.x / (1.0f + c.x)), sqrtf(c.y / (1.0f + c.y)), sqrtf(c.z / (1.0f + c.z)));
+    vec3_t mapped = v3(c.x / (1.0f + c.x), c.y / (1.0f + c.y), c.z / (1.0f + c.z));
+    float y = (0.25f * mapped.x) + (0.65f * mapped.y) + (0.10f * mapped.z);
+    const float sat = 1.40f;
+    vec3_t out = v3_add(v3_scale(v3(y, y, y), 1.0f - sat), v3_scale(mapped, sat));
+
+    return v3(clampf(out.x, 0.0f, 1.0f), clampf(out.y, 0.0f, 1.0f), clampf(out.z, 0.0f, 1.0f));
 }
 
 static int8_t rt_quant(float x)
@@ -572,6 +632,7 @@ void rt_scene_render_1spp(int8_t *gbuf_out, float time_s, uint32_t frame_idx)
 {
     rt_cam_t cam = rt_camera();
 
+    (void)frame_idx;
     rt_prepare_geometry();
     rt_set_spin(time_s);
     for (uint32_t y = 0u; y < RT_LOW_H; y++)
@@ -580,13 +641,9 @@ void rt_scene_render_1spp(int8_t *gbuf_out, float time_s, uint32_t frame_idx)
 
         for (uint32_t x = 0u; x < RT_LOW_W; x++)
         {
-            uint32_t rng =
-                ((x * 73856093u) ^ (y * 19349663u) ^ ((frame_idx + 1u) * 83492791u)) | 1u;
-            float jx = (rt_rand01(&rng) - 0.5f) * (2.0f / (float)RT_LOW_W);
-            float jy = (rt_rand01(&rng) - 0.5f) * (2.0f / (float)RT_LOW_H);
             float px = (2.0f * (((float)x + 0.5f) / (float)RT_LOW_W)) - 1.0f;
-            vec3_t rd = rt_primary_dir(&cam, px + jx, py + jy);
-            rt_sample_t s = rt_shade_ray(cam.pos, rd, &rng);
+            vec3_t rd = rt_primary_dir(&cam, px, py);
+            rt_sample_t s = rt_shade_ray(cam.pos, rd);
             vec3_t rgb = rt_tonemap(s.linear);
             int8_t *dst = &gbuf_out[((y * RT_LOW_W) + x) * RT_GBUF_CHANNELS];
 
@@ -606,6 +663,7 @@ void rt_scene_render_gbuf_f32(float *gbuf_out, float time_s, uint32_t frame_idx)
 {
     rt_cam_t cam = rt_camera();
 
+    (void)frame_idx;
     rt_prepare_geometry();
     rt_set_spin(time_s);
     for (uint32_t y = 0u; y < RT_LOW_H; y++)
@@ -614,13 +672,9 @@ void rt_scene_render_gbuf_f32(float *gbuf_out, float time_s, uint32_t frame_idx)
 
         for (uint32_t x = 0u; x < RT_LOW_W; x++)
         {
-            uint32_t rng =
-                ((x * 73856093u) ^ (y * 19349663u) ^ ((frame_idx + 1u) * 83492791u)) | 1u;
-            float jx = (rt_rand01(&rng) - 0.5f) * (2.0f / (float)RT_LOW_W);
-            float jy = (rt_rand01(&rng) - 0.5f) * (2.0f / (float)RT_LOW_H);
             float px = (2.0f * (((float)x + 0.5f) / (float)RT_LOW_W)) - 1.0f;
-            vec3_t rd = rt_primary_dir(&cam, px + jx, py + jy);
-            rt_sample_t s = rt_shade_ray(cam.pos, rd, &rng);
+            vec3_t rd = rt_primary_dir(&cam, px, py);
+            rt_sample_t s = rt_shade_ray(cam.pos, rd);
             vec3_t rgb = rt_tonemap(s.linear);
             float *dst = &gbuf_out[((y * RT_LOW_W) + x) * RT_GBUF_CHANNELS];
 
@@ -659,7 +713,7 @@ void rt_scene_render_target_f32(float *rgb_out, float time_s, int spp)
                 float jx = (rt_rand01(&rng) - 0.5f) * (2.0f / (float)RT_OUT_W);
                 float jy = (rt_rand01(&rng) - 0.5f) * (2.0f / (float)RT_OUT_H);
                 vec3_t rd = rt_primary_dir(&cam, px + jx, py + jy);
-                rt_sample_t sample = rt_shade_ray(cam.pos, rd, &rng);
+                rt_sample_t sample = rt_shade_ray(cam.pos, rd);
 
                 acc = v3_add(acc, sample.linear);
             }
@@ -738,7 +792,7 @@ static int rt_self_check(void)
     }
     bottom /= (float)RT_OUT_W * 3.0f;
     free(target);
-    if (!(bottom > 0.55f))
+    if (!(bottom > 0.35f))
     {
         return rt_fail("ice band is not bright");
     }

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Train the ice-tree 1-spp denoiser / 2x packer and emit the Ethos-U55 model.
 
-The teacher and the noisy G-buffer come from the same C shader as the firmware
-(targets/cm85_rt_npu/rt_scene.c). Vela compiles the INT8 network for U55-256,
-Shared SRAM, COP1. IFM and OFM are placed in the scratch arena; the header
-records those byte offsets.
+The teacher and the G-buffer come from the same C shader as the firmware
+(targets/cm85_rt_npu/rt_scene.c). Training stays in TensorFlow because Vela
+consumes this TFLite INT8 graph; a PyTorch detour does not change the U55 ops.
+Dilated depthwise layers widen the receptive field without a 66-vs-65 resize.
 """
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -25,13 +26,11 @@ DATA = ROOT / "build" / "rt_tree_data"
 WORK = ROOT / "build" / "rt_tree_train"
 MODEL_H = ROOT / "targets" / "cm85_rt_npu" / "rt_npu_model.h"
 QUANT_H = ROOT / "targets" / "cm85_rt_npu" / "rt_npu_quant.h"
-PY = Path("/home/netube/.local/share/titan-mini-npu-venv/bin/python")
-VELA = Path("/home/netube/.local/bin/vela")
 
-ANGLES = 192
-SEEDS = 4
-SPP = 12
-EPOCHS = 8
+ANGLES = 128
+SEEDS = 1
+SPP = 8
+EPOCHS = 10
 LOW = 65
 HI = 130
 
@@ -61,25 +60,50 @@ def generate() -> tuple[np.ndarray, np.ndarray]:
     return gbuf, packed
 
 
-def edge_loss(y_true: tf.Tensor, y_pred: tf.Tensor) -> tf.Tensor:
-    err = tf.sqrt(tf.square(y_true - y_pred) + 1.0e-4)
-    luma = 0.25 * y_true[..., 0::3] + 0.65 * y_true[..., 1::3] + 0.10 * y_true[..., 2::3]
-    dx = tf.abs(luma[:, :, 1:, :] - luma[:, :, :-1, :])
-    dy = tf.abs(luma[:, 1:, :, :] - luma[:, :-1, :, :])
+def _grad_mag(t: tf.Tensor) -> tf.Tensor:
+    dx = tf.abs(t[:, :, 1:, :] - t[:, :, :-1, :])
+    dy = tf.abs(t[:, 1:, :, :] - t[:, :-1, :, :])
     dx = tf.pad(dx, [[0, 0], [0, 0], [0, 1], [0, 0]])
     dy = tf.pad(dy, [[0, 0], [0, 1], [0, 0], [0, 0]])
-    # luma above is per packed subpixel channel-group; broadcast over RGB by repeat.
-    edge = tf.repeat(0.5 * (dx + dy), 3, axis=-1)
-    weight = 1.0 + (6.0 * edge)
-    return tf.reduce_mean(err * weight)
+    return dx + dy
+
+
+def aux_edge(x: tf.Tensor) -> tf.Tensor:
+    edge = _grad_mag(x[..., 3:4]) + _grad_mag(x[..., 4:5]) + _grad_mag(x[..., 5:6])
+    return tf.clip_by_value(edge * 3.0, 0.0, 1.0)
+
+
+def ice_mask(x: tf.Tensor) -> tf.Tensor:
+    ny = x[..., 4:5]
+    nx = tf.abs(x[..., 3:4])
+    ice = tf.sigmoid((ny - 0.82) * 14.0) * tf.sigmoid((0.20 - nx) * 14.0)
+    return ice * (1.0 - aux_edge(x))
+
+
+def packed_hf(y: tf.Tensor) -> tf.Tensor:
+    luma = (0.25 * y[..., 0::3]) + (0.65 * y[..., 1::3]) + (0.10 * y[..., 2::3])
+    luma = tf.reduce_mean(luma, axis=-1, keepdims=True)
+    return _grad_mag(luma)
+
+
+def rec_loss(x: tf.Tensor, y: tf.Tensor, pred: tf.Tensor) -> tf.Tensor:
+    rec = tf.reduce_mean(tf.sqrt(tf.square(y - pred) + 1.0e-4))
+    edge = aux_edge(x)
+    hf_p = packed_hf(pred)
+    hf_t = packed_hf(y)
+    smooth = tf.reduce_mean(hf_p * (1.0 - edge) * (0.35 + ice_mask(x)))
+    match = tf.reduce_mean(tf.sqrt(tf.square(hf_p - hf_t) + 1.0e-4) * edge)
+    return rec + (0.30 * smooth) + (0.20 * match)
 
 
 def build_model() -> tf.keras.Model:
     inp = tf.keras.Input((LOW, LOW, 6), name="gbuf")
-    x = tf.keras.layers.Conv2D(32, 5, padding="same", activation="relu")(inp)
-    for _ in range(3):
-        x = tf.keras.layers.DepthwiseConv2D(5, padding="same", activation="relu")(x)
-        x = tf.keras.layers.Conv2D(32, 1, padding="same", activation="relu")(x)
+    x = tf.keras.layers.Conv2D(24, 3, padding="same", activation="relu")(inp)
+    for dilate in (2, 4, 2):
+        x = tf.keras.layers.DepthwiseConv2D(
+            5, padding="same", dilation_rate=dilate, activation="relu"
+        )(x)
+        x = tf.keras.layers.Conv2D(24, 1, padding="same", activation="relu")(x)
     x = tf.keras.layers.Conv2D(12, 3, padding="same")(x)
     return tf.keras.Model(inp, x)
 
@@ -177,11 +201,18 @@ def emit(cms: bytes, weights: bytes, scratch: int, in_off: int, out_off: int, in
 """)
 
 
+def vela_bin() -> str:
+    found = shutil.which("vela")
+    if not found:
+        raise SystemExit("vela is not on PATH (need Ethos-U Vela 5.3)")
+    return found
+
+
 def vela_compile(tflite_path: Path) -> tuple[bytes, bytes, int, int, int]:
     out = WORK / "vela"
     out.mkdir(parents=True, exist_ok=True)
     cmd = [
-        str(VELA), str(tflite_path),
+        vela_bin(), str(tflite_path),
         "--accelerator-config", "ethos-u55-256",
         "--system-config", "Ethos_U55_High_End_Embedded",
         "--memory-mode", "Shared_Sram",
@@ -250,8 +281,46 @@ def main() -> None:
     x_val, y_val = gbuf[val], packed[val]
 
     model = build_model()
-    model.compile(optimizer=tf.keras.optimizers.Adam(1.0e-3), loss=edge_loss)
-    model.fit(x_train, y_train, validation_data=(x_val, y_val), epochs=EPOCHS, batch_size=16, verbose=2)
+    opt = tf.keras.optimizers.Adam(1.0e-3)
+    train_idx = np.flatnonzero(~val)
+    pairs = [
+        (int(a), int(b))
+        for a, b in zip(train_idx[:-1], train_idx[1:])
+        if int(angle[b]) == int(angle[a]) + 1
+    ]
+    if not pairs:
+        raise SystemExit("no consecutive training angles for the ice temporal term")
+
+    @tf.function
+    def train_pair(x0, y0, x1, y1):
+        with tf.GradientTape() as tape:
+            p0 = model(x0, training=True)
+            p1 = model(x1, training=True)
+            loss = 0.5 * (rec_loss(x0, y0, p0) + rec_loss(x1, y1, p1))
+            ice = tf.repeat(ice_mask(x0), 12, axis=-1)
+            loss += 0.12 * tf.reduce_mean(tf.abs(p0 - p1) * ice)
+        grads = tape.gradient(loss, model.trainable_weights)
+        opt.apply_gradients(zip(grads, model.trainable_weights))
+        return loss
+
+    rng = np.random.default_rng(1)
+    order = np.arange(len(pairs))
+    for epoch in range(EPOCHS):
+        rng.shuffle(order)
+        total = 0.0
+        steps = 0
+        for start in range(0, len(order), 8):
+            batch = [pairs[int(i)] for i in order[start : start + 8]]
+            i0 = [a for a, _ in batch]
+            i1 = [b for _, b in batch]
+            loss = train_pair(
+                tf.constant(gbuf[i0]), tf.constant(packed[i0]),
+                tf.constant(gbuf[i1]), tf.constant(packed[i1]),
+            )
+            total += float(loss)
+            steps += 1
+        vloss = float(rec_loss(tf.constant(x_val), tf.constant(y_val), model(x_val, training=False)))
+        print(f"epoch {epoch + 1}/{EPOCHS}  train {total / steps:.4f}  val {vloss:.4f}")
 
     WORK.mkdir(parents=True, exist_ok=True)
     blob = quantize(model, x_train)
