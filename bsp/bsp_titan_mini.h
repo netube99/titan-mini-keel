@@ -3,6 +3,7 @@
 
 #include "core/err.h"
 #include "core/types.h"
+#include "drivers/ssd1283.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -42,6 +43,22 @@ size_t bsp_dualcore_send(const uint8_t *data, size_t len);
 
 /** @brief Lock-free SPSC receive of bytes from the peer core over Non-Cacheable shared SRAM. */
 size_t bsp_dualcore_recv(uint8_t *out_data, size_t max_len);
+
+/**
+ * @brief Initialize CPU0 SPI_B1 + DMAC0 transport and the 130x130 SSD1283A LCD.
+ *
+ * @param dev            Output SSD1283A driver handle.
+ * @param actual_spi_hz  Optional output for achieved SPI SCK frequency in Hz (may be NULL).
+ */
+KEEL_NODISCARD keel_err_t bsp_lcd_init(ssd1283_t *dev, uint32_t *actual_spi_hz);
+
+/** @brief Initialize CPU0 Arm Ethos-U55 NPU (500 MHz, 256 MAC/cycle). */
+KEEL_NODISCARD keel_err_t bsp_npu_init(void);
+
+/** @brief Execute a Vela-compiled Ethos-U55 command stream synchronously. */
+KEEL_NODISCARD keel_err_t bsp_npu_invoke(const void *cms_data, size_t cms_size,
+                                         uint64_t *base_addrs, const size_t *base_sizes,
+                                         size_t num_tensors);
 
 #ifdef __cplusplus
 }

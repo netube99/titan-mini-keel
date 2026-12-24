@@ -49,6 +49,32 @@ keel_err_t ra8p1_uart_write(const ra8p1_uart_cfg_t *cfg, const uint8_t *data, si
 void ra8p1_uart_emergency_write(const ra8p1_uart_cfg_t *cfg, const uint8_t *data, size_t len);
 
 #if (BSP_CFG_CPU_CORE == 0)
+typedef struct
+{
+    uint8_t spi_channel;
+    uint8_t dma_channel;
+    bsp_io_port_pin_t sck_pin;
+    bsp_io_port_pin_t mosi_pin;
+    uint32_t sck_pin_cfg;
+    uint32_t mosi_pin_cfg;
+} ra8p1_spi_dma_cfg_t;
+
+/** @brief Open a TX-only SPI_B master channel paired with a DMAC channel (PCLKA clock source). */
+KEEL_NODISCARD keel_err_t ra8p1_spi_dma_open(const ra8p1_spi_dma_cfg_t *cfg, uint32_t bitrate_hz,
+                                             uint32_t *actual_bitrate_hz);
+
+/** @brief Blocking 8-bit SPI_B TX write (for short commands and register parameters). */
+keel_err_t ra8p1_spi_dma_write8(const ra8p1_spi_dma_cfg_t *cfg, const uint8_t *data, size_t len,
+                                uint32_t timeout_ms);
+
+/**
+ * @brief High-speed 16-bit SPI_B TX transfer driven by DMAC (MSB-first, D-Cache coherent).
+ *
+ * @param increment_src  true for framebuffer/bitmap blit; false to repeat data[0] (solid fill).
+ */
+keel_err_t ra8p1_spi_dma_write16(const ra8p1_spi_dma_cfg_t *cfg, const uint16_t *data, size_t count,
+                                 bool increment_src, uint32_t timeout_ms);
+
 /** @brief Configure Armv8-M Non-Cacheable MPU regions and enable CM85 D-Cache. */
 KEEL_NODISCARD keel_err_t ra8p1_mpu_dcache_enable(const ra8p1_nocache_region_t *regions,
                                                   size_t count);
@@ -66,6 +92,14 @@ KEEL_NODISCARD keel_err_t ra8p1_start_secondary_core(uint32_t vtor_addr, uint32_
 
 /** @brief Return true when hardware reports CPU1 is active (CPU1ACTCSR.ACT == 1). */
 bool ra8p1_secondary_core_active(void);
+
+/** @brief Initialize RA8P1 Ethos-U55 NPU clock, driver, and ICU0 interrupt. */
+KEEL_NODISCARD keel_err_t ra8p1_npu_init(void);
+
+/** @brief Invoke a Vela-compiled Ethos-U55 command stream synchronously. */
+KEEL_NODISCARD keel_err_t ra8p1_npu_invoke(const void *cms_data, size_t cms_size,
+                                           uint64_t *base_addrs, const size_t *base_sizes,
+                                           size_t num_tensors);
 #endif
 
 #ifdef __cplusplus

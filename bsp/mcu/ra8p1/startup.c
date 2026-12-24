@@ -29,6 +29,7 @@ KEEL_WEAK void SVC_Handler(void) __attribute__((alias("Default_Handler")));
 KEEL_WEAK void DebugMon_Handler(void) __attribute__((alias("Default_Handler")));
 KEEL_WEAK void PendSV_Handler(void) __attribute__((alias("Default_Handler")));
 KEEL_WEAK void SysTick_Handler(void) __attribute__((alias("Default_Handler")));
+KEEL_WEAK void ICU0_IRQHandler(void) __attribute__((alias("Default_Handler")));
 
 void Default_Handler(void)
 {
@@ -89,8 +90,14 @@ const keel_isr_fn_t __VECTOR_TABLE[BSP_VECTOR_TABLE_MAX_ENTRIES] KEEL_USED
         NULL,
         PendSV_Handler,
         SysTick_Handler,
-        /* 96 RA8P1 ICU interrupt slots */
-        RA8P1_VEC_16(Default_Handler),
+        /* 96 RA8P1 ICU interrupt slots (slot 0 exported as weak ICU0_IRQHandler) */
+        ICU0_IRQHandler,
+        Default_Handler,
+        Default_Handler,
+        Default_Handler,
+        RA8P1_VEC_4(Default_Handler),
+        RA8P1_VEC_4(Default_Handler),
+        RA8P1_VEC_4(Default_Handler),
         RA8P1_VEC_16(Default_Handler),
         RA8P1_VEC_16(Default_Handler),
         RA8P1_VEC_16(Default_Handler),

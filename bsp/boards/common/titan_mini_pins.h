@@ -4,7 +4,8 @@
 /* Titan Board Mini (RA8P1) physical pinout & per-core peripheral ownership SSOT.
  *
  * Peripheral ownership (strictly partitioned to prevent lockless multi-core races):
- *   - CPU0 (Cortex-M85): Clock tree, WDT, SCI1 console (P707/P706), RGB LED (P109/P108/P110)
+ *   - CPU0 (Cortex-M85): Clock tree, WDT, SCI1 console (P707/P706), RGB LED (P109/P108/P110),
+ *                        SPI_B1 + DMAC0 LCD (P102/P708/P105/P006/P005/P106)
  *   - CPU1 (Cortex-M33): SCI2 console (P801/P802)
  */
 
@@ -30,5 +31,27 @@
 #define TITAN_LED_B_PIN BSP_IO_PORT_01_PIN_10
 #define TITAN_LED_PIN_CFG \
     ((uint32_t)IOPORT_CFG_PORT_DIRECTION_OUTPUT | (uint32_t)IOPORT_CFG_PORT_OUTPUT_HIGH)
+
+/* CPU0 SSD1283A 130x130 SPI LCD on 40-pin RPi header U18 (Pins 17..26):
+ *   SCK  = Pin 23 (P102 / RSPCK1), SDA = Pin 19 (P708 / MOSI1)
+ *   CS   = Pin 24 (P105),          A0  = Pin 22 (P006)
+ *   RST  = Pin 18 (P005),          BL  = Pin 26 (P106)
+ */
+#define TITAN_LCD_SPI_CH 1u
+#define TITAN_LCD_DMA_CH 0u
+#define TITAN_LCD_SCK_PIN BSP_IO_PORT_01_PIN_02
+#define TITAN_LCD_MOSI_PIN BSP_IO_PORT_07_PIN_08
+#define TITAN_LCD_CS_PIN BSP_IO_PORT_01_PIN_05
+#define TITAN_LCD_DC_PIN BSP_IO_PORT_00_PIN_06
+#define TITAN_LCD_RST_PIN BSP_IO_PORT_00_PIN_05
+#define TITAN_LCD_BL_PIN BSP_IO_PORT_01_PIN_06
+
+#define TITAN_LCD_SPI_PIN_CFG                                                \
+    ((uint32_t)IOPORT_CFG_DRIVE_HIGH | (uint32_t)IOPORT_CFG_PERIPHERAL_PIN | \
+     (uint32_t)IOPORT_PERIPHERAL_SPI)
+#define TITAN_LCD_GPIO_OUT_HIGH_CFG \
+    ((uint32_t)IOPORT_CFG_PORT_DIRECTION_OUTPUT | (uint32_t)IOPORT_CFG_PORT_OUTPUT_HIGH)
+#define TITAN_LCD_GPIO_OUT_LOW_CFG \
+    ((uint32_t)IOPORT_CFG_PORT_DIRECTION_OUTPUT | (uint32_t)IOPORT_CFG_PORT_OUTPUT_LOW)
 
 #endif /* BSP_BOARDS_COMMON_TITAN_MINI_PINS_H */

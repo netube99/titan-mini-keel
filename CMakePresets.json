@@ -77,6 +77,40 @@
       }
     },
     {
+      "name": "cm85_lcd",
+      "displayName": "Titan Board Mini CPU0 (RA8P1 CM85 @ 1 GHz, SSD1283A DMA LCD)",
+      "inherits": "_base_arm_gcc",
+      "cacheVariables": {
+        "KEEL_BOARD": "titan_mini_cm85",
+        "KEEL_TARGET": "cm85_lcd"
+      },
+      "vendor": {
+        "keel": {
+          "requires": {
+            "tools": ["arm-none-eabi-gcc"],
+            "submodules": ["third_party/sdk-bsp-ra8p1-titan-mini"]
+          }
+        }
+      }
+    },
+    {
+      "name": "cm85_rt_npu",
+      "displayName": "Titan Board Mini CPU0 (RA8P1 CM85 + Ethos-U55 Ray Tracing)",
+      "inherits": "_base_arm_gcc",
+      "cacheVariables": {
+        "KEEL_BOARD": "titan_mini_cm85",
+        "KEEL_TARGET": "cm85_rt_npu"
+      },
+      "vendor": {
+        "keel": {
+          "requires": {
+            "tools": ["arm-none-eabi-gcc"],
+            "submodules": ["third_party/sdk-bsp-ra8p1-titan-mini"]
+          }
+        }
+      }
+    },
+    {
       "name": "cm85_freertos",
       "displayName": "Titan Board Mini CPU0 (RA8P1 CM85 @ 1 GHz, FreeRTOS)",
       "inherits": "_base_arm_gcc",
@@ -120,6 +154,8 @@
     { "name": "host_tests_tsan", "configurePreset": "host_tests_tsan" },
     { "name": "host_tests_freertos", "configurePreset": "host_tests_freertos" },
     { "name": "cm85_minimal", "configurePreset": "cm85_minimal" },
+    { "name": "cm85_lcd", "configurePreset": "cm85_lcd" },
+    { "name": "cm85_rt_npu", "configurePreset": "cm85_rt_npu" },
     { "name": "cm85_freertos", "configurePreset": "cm85_freertos" },
     { "name": "cm33_minimal", "configurePreset": "cm33_minimal" }
   ]

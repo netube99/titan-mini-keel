@@ -1,0 +1,7 @@
+#ifndef RM_ETHOSU_CFG_H
+#define RM_ETHOSU_CFG_H
+
+#define RM_ETHOSU_CFG_PARAM_CHECKING_ENABLE (0)
+#define RM_ETHOSU_LOG_SEVERITY (0)
+
+#endif /* RM_ETHOSU_CFG_H */

@@ -64,7 +64,11 @@ set(_ra8p1_sdk_srcs
     ${RA8P1_FSP_DIR}/src/r_sci_b_uart/r_sci_b_uart.c
 )
 if(KEEL_RA8P1_CORE STREQUAL "cm85")
-    list(APPEND _ra8p1_sdk_srcs ${RA8P1_FSP_DIR}/src/r_wdt/r_wdt.c)
+    list(APPEND _ra8p1_sdk_srcs
+        ${RA8P1_FSP_DIR}/src/r_wdt/r_wdt.c
+        ${RA8P1_SDK_DIR}/npu/ethos-u-core-driver/src/ethosu_driver.c
+        ${RA8P1_SDK_DIR}/npu/ethos-u-core-driver/src/ethosu_device_u55_u65.c
+    )
 endif()
 
 add_library(ra8p1_sdk STATIC ${_ra8p1_sdk_srcs})
@@ -74,6 +78,19 @@ target_compile_definitions(ra8p1_sdk
         _RA_CORE=${_ra8p1_core_id}
         BSP_BOOTLOADED_APPLICATION=1
 )
+if(KEEL_RA8P1_CORE STREQUAL "cm85")
+    target_compile_definitions(ra8p1_sdk
+        PUBLIC
+            ETHOSU55=1
+            ETHOSU_ARCH=u55
+            ETHOSU_SEMAPHORE_WAIT_INFERENCE=200
+    )
+    target_include_directories(ra8p1_sdk
+        SYSTEM PUBLIC
+            ${RA8P1_SDK_DIR}/npu/ethos-u-core-driver/include
+            ${RA8P1_FSP_DIR}/src/rm_ethosu
+    )
+endif()
 
 # Board-private cfg/sdk/ overrides shared bsp/boards/common/cfg/sdk/, both ahead of fsp_defaults/.
 if(DEFINED KEEL_BOARD_DIR AND EXISTS "${KEEL_BOARD_DIR}/cfg/sdk")
@@ -112,7 +129,11 @@ set(_ra8p1_mcu_srcs
     ${CMAKE_CURRENT_LIST_DIR}/uart.c
 )
 if(KEEL_RA8P1_CORE STREQUAL "cm85")
-    list(APPEND _ra8p1_mcu_srcs ${CMAKE_CURRENT_LIST_DIR}/dualcore.c)
+    list(APPEND _ra8p1_mcu_srcs
+        ${CMAKE_CURRENT_LIST_DIR}/dualcore.c
+        ${CMAKE_CURRENT_LIST_DIR}/spi_dma.c
+        ${CMAKE_CURRENT_LIST_DIR}/npu.c
+    )
 endif()
 
 add_library(keel_mcu OBJECT ${_ra8p1_mcu_srcs})

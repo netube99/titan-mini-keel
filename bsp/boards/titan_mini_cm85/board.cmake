@@ -2,7 +2,7 @@
 
 set(KEEL_BOARD_TAG "titan_mini_m85")
 set(KEEL_BOARD_LD_SRC "${KEEL_BOARD_DIR}/board.ld.S")
-set(KEEL_BOARD_MODULE_NAMES "led" "dualcore")
+set(KEEL_BOARD_MODULE_NAMES "led" "dualcore" "lcd" "npu")
 
 set(KEEL_MCU_PART "R7KA8P1KFLCAC")
 set(KEEL_RA8P1_CORE "cm85")
