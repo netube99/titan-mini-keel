@@ -2,8 +2,8 @@
 #define BSP_BOARDS_COMMON_TITAN_MINI_MEMMAP_H
 
 /* Titan Board Mini (RA8P1 R7KA8P1KFLCAC) dual-core physical memory map SSOT.
- * Shared by CPU0 (Cortex-M85) and CPU1 (Cortex-M33) for both C17 static assertions
- * and preprocessed board.ld.S linker scripts.
+ * Matches official SDK v1.3.0 (bsp_linker_info.h / fsp.ld) and is shared between
+ * C17 _Static_assert checks and preprocessed board.ld.S linker scripts.
  */
 #ifdef __LINKER__
 #define KEEL_ADDR(x) x
@@ -15,25 +15,19 @@
 /* Physical on-chip Code Flash (MRAM): 1024 KB @ 0x02000000 */
 #define TITAN_FLASH_ORIGIN KEEL_ADDR(0x02000000)
 #define TITAN_FLASH_SIZE KEEL_ADDR(0x00100000)
-#define TITAN_FLASH_PAGE_SIZE KEEL_ADDR(0x00008000) /* 32 KB erase block */
+#define TITAN_FLASH_PAGE_SIZE KEEL_ADDR(0x00008000) /* 32 KB erase granularity */
 #define TITAN_VTOR_ALIGN KEEL_ADDR(0x00000400)      /* 1024 B vector table alignment */
 
-/* Dual-core Flash partition: CPU0 = 768 KB, CPU1 = 256 KB */
+/* Dual-core Flash partition: CPU0 (CM85) = 768 KB, CPU1 (CM33) = 256 KB */
 #define TITAN_CM85_FLASH_ORIGIN KEEL_ADDR(0x02000000)
 #define TITAN_CM85_FLASH_SIZE KEEL_ADDR(0x000C0000)
 #define TITAN_CM33_FLASH_ORIGIN KEEL_ADDR(0x020C0000)
 #define TITAN_CM33_FLASH_SIZE KEEL_ADDR(0x00040000)
 
-/* Optional CPU0 firmware slots inside CPU0 Flash (BOOT 64 KB + APP 704 KB) */
-#define TITAN_CM85_BOOT_ORIGIN KEEL_ADDR(0x02000000)
-#define TITAN_CM85_BOOT_SIZE KEEL_ADDR(0x00010000)
-#define TITAN_CM85_APP_ORIGIN KEEL_ADDR(0x02010000)
-#define TITAN_CM85_APP_SIZE KEEL_ADDR(0x000B0000)
-
-/* Physical on-chip SRAM partitions (matching official RA8P1 dual-core layout):
- *   CPU0 SRAM   : 0x22000000 .. 0x22174000 (1488 KB; top 64 B = CPU0 .ram_fault)
- *   Shared IPC  : 0x22174000 .. 0x22194000 ( 128 KB; Non-Cacheable MPU region)
- *   CPU1 SRAM   : 0x22194000 .. 0x221D4000 ( 256 KB; top 64 B = CPU1 .ram_fault)
+/* Physical on-chip SRAM: 1872 KB (0x22000000 .. 0x221D4000)
+ *   CPU0 SRAM  : 0x22000000 .. 0x22174000 (1488 KB; top 64 B = CPU0 .ram_fault)
+ *   Shared IPC : 0x22174000 .. 0x22194000 ( 128 KB; Non-Cacheable MPU region on CM85)
+ *   CPU1 SRAM  : 0x22194000 .. 0x221D4000 ( 256 KB; top 64 B = CPU1 .ram_fault)
  */
 #define TITAN_CM85_RAM_ORIGIN KEEL_ADDR(0x22000000)
 #define TITAN_CM85_RAM_SIZE KEEL_ADDR(0x00174000)
@@ -47,7 +41,6 @@
 #define TITAN_CM33_MIN_STACK KEEL_ADDR(0x00001000) /* 4 KB CPU1 main stack */
 
 #ifndef __LINKER__
-/* Flash layout invariants */
 KEEL_STATIC_ASSERT((TITAN_CM85_FLASH_ORIGIN % TITAN_VTOR_ALIGN) == 0u,
                    "CPU0 Flash base must be VTOR aligned");
 KEEL_STATIC_ASSERT((TITAN_CM33_FLASH_ORIGIN % TITAN_VTOR_ALIGN) == 0u,
@@ -62,7 +55,6 @@ KEEL_STATIC_ASSERT((TITAN_CM33_FLASH_ORIGIN + TITAN_CM33_FLASH_SIZE) <=
                        (TITAN_FLASH_ORIGIN + TITAN_FLASH_SIZE),
                    "CPU1 Flash exceeds physical Flash");
 
-/* SRAM & Shared IPC non-overlap and 32 B Armv8-M MPU alignment invariants */
 KEEL_STATIC_ASSERT((TITAN_CM85_RAM_ORIGIN % 32u) == 0u, "CPU0 RAM base must be 32 B aligned");
 KEEL_STATIC_ASSERT((TITAN_SHARED_IPC_ORIGIN % 32u) == 0u, "Shared IPC base must be 32 B aligned");
 KEEL_STATIC_ASSERT((TITAN_SHARED_IPC_SIZE % 32u) == 0u, "Shared IPC size must be 32 B aligned");

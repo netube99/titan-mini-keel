@@ -1,83 +1,85 @@
 #include "bsp/keel_bsp.h"
-#include "bsp/mcu/ra8p1/mcu_port.h"
+#include "bsp_api.h"
 #include "core/err.h"
 #include "core/types.h"
+#include "cortex_m.h"
+#include "mcu_port.h"
 
 #include <stdint.h>
 
-#define RA8P1_CPU1_ACT_KEY 0xA5u
-#define RA8P1_VTOR_ALIGN_MASK 0x3FFu
+#if (BSP_CFG_CPU_CORE == 0)
+#define RA8P1_MPU_MAX_REGIONS 8u
+#define RA8P1_MPU_MIN_ALIGN 32u
 
-keel_err_t ra8p1_port_clock_init(void)
+keel_err_t ra8p1_mpu_dcache_enable(const ra8p1_nocache_region_t *regions, size_t count)
 {
-    /* Latch reset flags (CPU0 clears global flags; CPU1 reads non-destructively). */
-    ra8p1_reset_latch();
+    uint8_t mair_nocache = ARM_MPU_ATTR(ARM_MPU_ATTR_NON_CACHEABLE, ARM_MPU_ATTR_NON_CACHEABLE);
 
-    /* CPU0 runs bsp_clock_init() in SystemInit(); CPU1 inherits CPUCLK1 from CPU0. */
+    if ((count > RA8P1_MPU_MAX_REGIONS) || ((count > 0u) && (regions == NULL)))
+    {
+        return KEEL_ERR_INVALID_ARG;
+    }
+
+    for (size_t i = 0u; i < count; i++)
+    {
+        if ((regions[i].size < RA8P1_MPU_MIN_ALIGN) ||
+            ((regions[i].base % RA8P1_MPU_MIN_ALIGN) != 0u) ||
+            ((regions[i].size % RA8P1_MPU_MIN_ALIGN) != 0u))
+        {
+            return KEEL_ERR_INVALID_ARG;
+        }
+    }
+
+    if ((SCB->CCR & SCB_CCR_DC_Msk) != 0u)
+    {
+        SCB_DisableDCache();
+    }
+
+    ARM_MPU_Disable();
+    ARM_MPU_SetMemAttr(0u, mair_nocache);
+
+    for (size_t i = 0u; i < count; i++)
+    {
+        uint32_t rbar = ARM_MPU_RBAR(regions[i].base, ARM_MPU_SH_OUTER, 0u, 1u, 1u);
+        uint32_t limit = (regions[i].base + regions[i].size) - RA8P1_MPU_MIN_ALIGN;
+        uint32_t rlar = ARM_MPU_RLAR(limit, 0u);
+
+        ARM_MPU_SetRegion((uint32_t)i, rbar, rlar);
+    }
+
+    ARM_MPU_Enable(MPU_CTRL_PRIVDEFENA_Msk);
+    SCB_EnableDCache();
+    return KEEL_OK;
+}
+#endif
+
+keel_err_t keel_bsp_clock_init(void)
+{
     SystemCoreClockUpdate();
     if (SystemCoreClock == 0u)
     {
         return KEEL_ERR_FAIL;
     }
 
-#ifdef KEEL_USE_FREERTOS
-    /* Cortex-M3+ FreeRTOS requires all NVIC priority bits as preemption priority. */
+    /* Group 0 (all preemption bits, zero subpriority) is required by FreeRTOS on CM3+/v8-M. */
     NVIC_SetPriorityGrouping(0u);
-#endif
-    return KEEL_OK;
+    return cortex_m_systick_init();
 }
 
 uint32_t keel_bsp_cpu_clock_hz(void)
 {
+    if (SystemCoreClock == 0u)
+    {
+        SystemCoreClockUpdate();
+    }
     return SystemCoreClock;
 }
 
-keel_err_t ra8p1_core1_start(uint32_t vtor_addr, uint32_t ram_start, uint32_t ram_end)
+const char *keel_bsp_clock_desc(void)
 {
 #if (BSP_CFG_CPU_CORE == 0)
-    const uint32_t *vec = NULL;
-    uint32_t init_sp = 0u;
-    uint32_t reset_pc = 0u;
-
-    if (((vtor_addr & RA8P1_VTOR_ALIGN_MASK) != 0u) || (ram_start >= ram_end))
-    {
-        return KEEL_ERR_INVALID_ARG;
-    }
-
-    vec = (const uint32_t *)(uintptr_t)vtor_addr;
-    init_sp = vec[0];
-    reset_pc = vec[1];
-
-    /* Reject erased Flash (0xFFFFFFFF) or malformed vector tables before releasing CPU1. */
-    if ((init_sp < ram_start) || (init_sp > ram_end) || ((init_sp & 7u) != 0u) ||
-        (reset_pc == 0u) || (reset_pc == 0xFFFFFFFFu) || ((reset_pc & 1u) == 0u))
-    {
-        return KEEL_ERR_NOT_FOUND;
-    }
-
-    __DSB();
-    R_CPU_CTRL->CPU1INITVTOR = vtor_addr;
-    R_CPU_CTRL->CPU1WAITCR = 0u;
-    R_CPU_CTRL->CPU1ACTCSR = ((uint16_t)(RA8P1_CPU1_ACT_KEY << R_CPU_CTRL_CPU1ACTCSR_KEY_Pos)) |
-                             (uint16_t)R_CPU_CTRL_CPU1ACTCSR_ACTREQ_Msk;
-    __DSB();
-    return KEEL_OK;
+    return "RA8P1 CPU0 CM85 PLL1P 1000 MHz (XTAL 24 MHz)";
 #else
-    KEEL_UNUSED(vtor_addr);
-    KEEL_UNUSED(ram_start);
-    KEEL_UNUSED(ram_end);
-    return KEEL_ERR_NOT_SUPPORTED;
+    return "RA8P1 CPU1 CM33 CPUCLK1 250 MHz (PLL1P /4)";
 #endif
-}
-
-void ra8p1_ipc_notify_peer(void *ctx)
-{
-    KEEL_UNUSED(ctx);
-    __DSB();
-    __SEV();
-}
-
-void ra8p1_ipc_mem_barrier(void)
-{
-    __DMB();
 }

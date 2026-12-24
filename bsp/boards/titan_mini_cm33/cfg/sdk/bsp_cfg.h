@@ -1,13 +1,12 @@
-#ifndef BSP_CFG_H_
-#define BSP_CFG_H_
+#ifndef BSP_BOARDS_TITAN_MINI_CM33_CFG_SDK_BSP_CFG_H
+#define BSP_BOARDS_TITAN_MINI_CM33_CFG_SDK_BSP_CFG_H
 
-#include "board_cfg.h"
 #include "bsp_clock_cfg.h"
 #include "bsp_mcu_family_cfg.h"
 #include "bsp_mcu_ofs_cfg.h"
+#include "board_cfg.h"
 #include "vector_data.h"
 
-/* clang-format off */
 #define BSP_CFG_RTOS (0)
 #define BSP_CFG_RTC_USED (0)
 #define BSP_CFG_MCU_VCC_MV (3300)
@@ -16,25 +15,14 @@
 #define BSP_CFG_PARAM_CHECKING_ENABLE (0)
 #define BSP_CFG_ASSERT (0)
 #define BSP_CFG_PFS_PROTECT (1)
-#define BSP_CFG_C_RUNTIME_INIT (1)
+#define BSP_CFG_C_RUNTIME_INIT (0)
 #define BSP_CFG_EARLY_INIT (0)
 #define BSP_CFG_STARTUP_CLOCK_REG_NOT_RESET (0)
 
-#ifndef BSP_CLOCK_CFG_MAIN_OSC_POPULATED
 #define BSP_CLOCK_CFG_MAIN_OSC_POPULATED (1)
-#endif
-#ifndef BSP_CLOCK_CFG_MAIN_OSC_CLOCK_SOURCE
 #define BSP_CLOCK_CFG_MAIN_OSC_CLOCK_SOURCE (0)
-#endif
-#ifndef BSP_CLOCK_CFG_SUBCLOCK_DRIVE
 #define BSP_CLOCK_CFG_SUBCLOCK_DRIVE (0)
-#endif
-#ifndef BSP_CLOCK_CFG_SUBCLOCK_POPULATED
 #define BSP_CLOCK_CFG_SUBCLOCK_POPULATED (0)
-#endif
-#ifndef BSP_CLOCK_CFG_SUBCLOCK_STABILIZATION_MS
-#define BSP_CLOCK_CFG_SUBCLOCK_STABILIZATION_MS (1000)
-#endif
-/* clang-format on */
+#define BSP_CLOCK_CFG_SUBCLOCK_STABILIZATION_MS (0)
 
-#endif /* BSP_CFG_H_ */
+#endif /* BSP_BOARDS_TITAN_MINI_CM33_CFG_SDK_BSP_CFG_H */

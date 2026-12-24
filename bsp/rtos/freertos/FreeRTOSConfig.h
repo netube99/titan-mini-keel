@@ -3,10 +3,10 @@
 
 #include <stdint.h>
 
+#if !defined(KEEL_FREERTOS_PORT_POSIX)
 #include "bsp/keel_bsp.h"
+#endif
 #include "core/assert.h"
-#include "core/err.h"
-#include "core/types.h"
 
 #if defined(__has_include)
 #if __has_include("freertos_port_cfg.h")
@@ -26,7 +26,7 @@
 #define configUSE_IDLE_HOOK                     0
 #endif
 #ifndef configUSE_TICK_HOOK
-#define configUSE_TICK_HOOK                     1
+#define configUSE_TICK_HOOK                     0
 #endif
 #ifndef configUSE_TICKLESS_IDLE
 #define configUSE_TICKLESS_IDLE                 0
@@ -62,9 +62,7 @@
 #define configSUPPORT_DYNAMIC_ALLOCATION        0
 
 #define configUSE_CO_ROUTINES                   0
-#ifndef configUSE_TIMERS
 #define configUSE_TIMERS                        0
-#endif
 
 #ifndef INCLUDE_vTaskPrioritySet
 #define INCLUDE_vTaskPrioritySet                0
@@ -89,48 +87,23 @@
 #define INCLUDE_uxTaskGetStackHighWaterMark     1
 #endif
 
+#ifndef configMINIMAL_STACK_SIZE
+#define configMINIMAL_STACK_SIZE                ((unsigned short)128)
+#endif
+
 #if defined(KEEL_FREERTOS_PORT_POSIX)
 #ifndef configCPU_CLOCK_HZ
 #define configCPU_CLOCK_HZ                      ((unsigned long)1000000)
 #endif
-#ifndef configMINIMAL_STACK_SIZE
-#define configMINIMAL_STACK_SIZE                ((unsigned short)128)
-#endif
 #ifndef configCHECK_FOR_STACK_OVERFLOW
 #define configCHECK_FOR_STACK_OVERFLOW          0
 #endif
-#elif defined(KEEL_FREERTOS_PORT_ARM_CM0) || defined(KEEL_FREERTOS_PORT_CUSTOM)
+#else
 #ifndef configCPU_CLOCK_HZ
 #define configCPU_CLOCK_HZ                      ((unsigned long)keel_bsp_cpu_clock_hz())
 #endif
-#ifndef configMINIMAL_STACK_SIZE
-#define configMINIMAL_STACK_SIZE                ((unsigned short)128)
-#endif
 #ifndef configCHECK_FOR_STACK_OVERFLOW
 #define configCHECK_FOR_STACK_OVERFLOW          2
-#endif
-#ifndef configENABLE_MPU
-#define configENABLE_MPU                        0
-#endif
-#ifndef configENABLE_FPU
-#define configENABLE_FPU                        0
-#endif
-#ifndef configENABLE_TRUSTZONE
-#define configENABLE_TRUSTZONE                  0
-#endif
-#else
-#error "Unknown FreeRTOS port: define KEEL_FREERTOS_PORT_POSIX, KEEL_FREERTOS_PORT_ARM_CM0, or KEEL_FREERTOS_PORT_CUSTOM"
-#endif
-
-#if (configUSE_TIMERS == 1)
-#ifndef configTIMER_TASK_PRIORITY
-#define configTIMER_TASK_PRIORITY               2
-#endif
-#ifndef configTIMER_QUEUE_LENGTH
-#define configTIMER_QUEUE_LENGTH                8
-#endif
-#ifndef configTIMER_TASK_STACK_DEPTH
-#define configTIMER_TASK_STACK_DEPTH            configMINIMAL_STACK_SIZE
 #endif
 #endif
 

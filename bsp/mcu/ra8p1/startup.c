@@ -4,35 +4,31 @@
 
 #include <stdint.h>
 
-/* Reason: linker script stack-top symbol and C entry point */
+/* Reason: linker script symbols and C entry point */
 /* NOLINTBEGIN(cert-dcl37-c,readability-identifier-naming) */
-extern uint32_t _estack;
-extern int main(void);
-/* NOLINTEND(cert-dcl37-c,readability-identifier-naming) */
+extern uint32_t _sstack[];
+extern uint32_t _estack[];
+extern uint32_t _sidata[];
+extern uint32_t _sdata[];
+extern uint32_t _edata[];
+extern uint32_t _sbss[];
+extern uint32_t _ebss[];
 
-typedef void (*ra8p1_exc_fn_t)(void);
+extern int main(void);
+
+typedef void (*keel_isr_fn_t)(void);
 
 void Reset_Handler(void);
 void Default_Handler(void);
 
-/* Reason: Cortex-M85 standard exception handler ABI names */
-/* NOLINTBEGIN(readability-identifier-naming) */
-void MemManage_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void BusFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void UsageFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void SVC_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void DebugMon_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void PendSV_Handler(void) __attribute__((weak, alias("Default_Handler")));
-
-void Reset_Handler(void)
-{
-    SystemInit();
-    (void)main();
-    for (;;)
-    {
-        __WFI();
-    }
-}
+KEEL_WEAK void MemManage_Handler(void) __attribute__((alias("Default_Handler")));
+KEEL_WEAK void BusFault_Handler(void) __attribute__((alias("Default_Handler")));
+KEEL_WEAK void UsageFault_Handler(void) __attribute__((alias("Default_Handler")));
+KEEL_WEAK void SecureFault_Handler(void) __attribute__((alias("Default_Handler")));
+KEEL_WEAK void SVC_Handler(void) __attribute__((alias("Default_Handler")));
+KEEL_WEAK void DebugMon_Handler(void) __attribute__((alias("Default_Handler")));
+KEEL_WEAK void PendSV_Handler(void) __attribute__((alias("Default_Handler")));
+KEEL_WEAK void SysTick_Handler(void) __attribute__((alias("Default_Handler")));
 
 void Default_Handler(void)
 {
@@ -42,22 +38,49 @@ void Default_Handler(void)
     }
 }
 
-KEEL_WEAK void bsp_init(void *p_args)
+void Reset_Handler(void)
 {
-    KEEL_UNUSED(p_args);
+    const uint32_t *src = _sidata;
+    uint32_t *dst = _sdata;
+
+    __set_MSPLIM((uint32_t)(uintptr_t)_sstack);
+
+    while (dst < _edata)
+    {
+        *dst++ = *src++;
+    }
+
+    for (dst = _sbss; dst < _ebss; dst++)
+    {
+        *dst = 0u;
+    }
+
+    SystemInit();
+    (void)main();
+
+    for (;;)
+    {
+        __WFI();
+    }
 }
 
-/* Cortex-M85 vector table pinned at Flash origin (.isr_vector). */
-const ra8p1_exc_fn_t __VECTOR_TABLE[BSP_CORTEX_VECTOR_TABLE_ENTRIES] KEEL_USED
+#define RA8P1_VEC_4(h) (h), (h), (h), (h)
+#define RA8P1_VEC_16(h) RA8P1_VEC_4(h), RA8P1_VEC_4(h), RA8P1_VEC_4(h), RA8P1_VEC_4(h)
+
+KEEL_STATIC_ASSERT(BSP_CORTEX_VECTOR_TABLE_ENTRIES == 16u, "Expected 16 Cortex-M core vectors");
+KEEL_STATIC_ASSERT(BSP_ICU_VECTOR_NUM_ENTRIES == 96u, "Expected 96 RA8P1 ICU vectors");
+
+/* Full 112-entry Cortex-M + ICU vector table exported as __VECTOR_TABLE for FSP SystemInit(). */
+const keel_isr_fn_t __VECTOR_TABLE[BSP_VECTOR_TABLE_MAX_ENTRIES] KEEL_USED
     KEEL_SECTION(".isr_vector") = {
-        (ra8p1_exc_fn_t)(uintptr_t)&_estack,
+        (keel_isr_fn_t)(uintptr_t)_estack,
         Reset_Handler,
         NMI_Handler,
         HardFault_Handler,
         MemManage_Handler,
         BusFault_Handler,
         UsageFault_Handler,
-        HardFault_Handler, /* SecureFault routed directly to HardFault_Handler */
+        SecureFault_Handler,
         NULL,
         NULL,
         NULL,
@@ -66,5 +89,12 @@ const ra8p1_exc_fn_t __VECTOR_TABLE[BSP_CORTEX_VECTOR_TABLE_ENTRIES] KEEL_USED
         NULL,
         PendSV_Handler,
         SysTick_Handler,
+        /* 96 RA8P1 ICU interrupt slots */
+        RA8P1_VEC_16(Default_Handler),
+        RA8P1_VEC_16(Default_Handler),
+        RA8P1_VEC_16(Default_Handler),
+        RA8P1_VEC_16(Default_Handler),
+        RA8P1_VEC_16(Default_Handler),
+        RA8P1_VEC_16(Default_Handler),
 };
-/* NOLINTEND(readability-identifier-naming) */
+/* NOLINTEND(cert-dcl37-c,readability-identifier-naming) */

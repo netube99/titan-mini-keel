@@ -2,11 +2,21 @@
 #error "Define KEEL_CMSIS_HEADER via keel_mcu_add_cortex_m() before compiling cortex_m_systick.c"
 #endif
 
+#include "cortex_m.h"
+
+#if defined(KEEL_CORTEX_M_SYSTICK_NOOP)
+
+keel_err_t cortex_m_systick_init(void)
+{
+    return KEEL_OK;
+}
+
+#else
+
 #include KEEL_CMSIS_HEADER
 #include "bsp/keel_bsp.h"
 #include "core/assert.h"
 #include "core/port.h"
-#include "cortex_m.h"
 
 static volatile uint32_t g_tick_ms = 0u;
 
@@ -43,10 +53,12 @@ void keel_delay_ms(uint32_t ms)
 {
     uint32_t start_ms = g_tick_ms;
 
-    /* WFI cannot wake while PRIMASK is set; fail fast instead of deadlocking forever. */
+    /* SysTick_Handler cannot run while PRIMASK is set; fail fast instead of spinning forever. */
     KEEL_ASSERT(__get_PRIMASK() == 0u);
     while (!keel_tick_elapsed(start_ms, ms))
     {
         __WFI();
     }
 }
+
+#endif /* KEEL_CORTEX_M_SYSTICK_NOOP */

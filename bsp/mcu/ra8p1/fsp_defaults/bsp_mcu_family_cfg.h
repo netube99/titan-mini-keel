@@ -1,19 +1,19 @@
-#ifndef BSP_MCU_FAMILY_CFG_H_
-#define BSP_MCU_FAMILY_CFG_H_
+#ifndef BSP_MCU_RA8P1_FSP_DEFAULTS_BSP_MCU_FAMILY_CFG_H
+#define BSP_MCU_RA8P1_FSP_DEFAULTS_BSP_MCU_FAMILY_CFG_H
 
-#include "bsp_clock_cfg.h"
-#include "bsp_mcu_device_cfg.h"
 #include "bsp_mcu_device_pn_cfg.h"
-#include "bsp_mcu_info.h"
+#include "bsp_mcu_device_cfg.h"
 #include "bsp_override.h"
+#include "bsp_mcu_info.h"
 #include "r_adc_device_types.h"
+#include "bsp_clock_cfg.h"
 
-/* clang-format off */
 #define BSP_MCU_GROUP_RA8P1 (1)
 #define BSP_MCU_GROUP_RA8_GEN2 (1)
 
 #define CPU0 (0)
 #define CPU1 (1)
+
 #if (_RA_CORE == CPU1)
 #define BSP_CFG_CPU_CORE (1)
 #define BSP_CFG_SKIP_INIT (1)
@@ -22,13 +22,6 @@
 #define BSP_CFG_CPU_CORE (0)
 #define BSP_CFG_SKIP_INIT (0)
 #define BSP_SECONDARY_CORE_BUILD (0)
-#endif
-
-#ifndef BSP_TZ_NONSECURE_BUILD
-#define BSP_TZ_NONSECURE_BUILD (0)
-#endif
-#ifndef BSP_TZ_SECURE_BUILD
-#define BSP_TZ_SECURE_BUILD (0)
 #endif
 
 #define BSP_LOCO_HZ (32768)
@@ -49,24 +42,41 @@
 #endif
 
 #define BSP_CFG_FLL_ENABLE (0)
+#define BSP_CFG_CLOCK_SETTLING_DELAY_ENABLE (1)
+#define BSP_CFG_SLEEP_MODE_DELAY_ENABLE (1)
+#define BSP_CFG_MSTP_CHANGE_DELAY_ENABLE (1)
+#define BSP_CFG_RTOS_SLEEP_MODE_DELAY_ENABLE (1)
+#define BSP_CFG_CLOCK_SETTLING_DELAY_US (30)
+
+#if defined(BSP_PACKAGE_HLQFP)
+#define BSP_MAX_CLOCK_CHANGE_THRESHOLD (300000000U)
+#else
+#define BSP_MAX_CLOCK_CHANGE_THRESHOLD (500000000U)
+#endif
+
 #define BSP_CORTEX_VECTOR_TABLE_ENTRIES (16U)
 #define BSP_VECTOR_TABLE_MAX_ENTRIES (112U)
 #define BSP_CFG_INLINE_IRQ_FUNCTIONS (1)
+
+#define BSP_TZ_SECURE_BUILD (0)
+#define BSP_TZ_NONSECURE_BUILD (0)
+#define BSP_TZ_CFG_INIT_SECURE_ONLY (BSP_CFG_CLOCKS_SECURE || (!BSP_CFG_CLOCKS_OVERRIDE))
+#define BSP_TZ_CFG_SKIP_INIT (BSP_TZ_NONSECURE_BUILD && BSP_TZ_CFG_INIT_SECURE_ONLY)
+#define BSP_TZ_CFG_EXCEPTION_RESPONSE (0)
+
+#define BSP_PRV_IELS_ENUM(vector) (ELC_##vector)
 
 #ifndef BSP_CLOCK_CFG_MAIN_OSC_WAIT
 #define BSP_CLOCK_CFG_MAIN_OSC_WAIT (9)
 #endif
 
+/* D-Cache and MPU regions are configured explicitly by keel after SystemInit(). */
 #ifndef BSP_CFG_DCACHE_ENABLED
-#if (BSP_CFG_CPU_CORE == 0)
-#define BSP_CFG_DCACHE_ENABLED (1)
-#else
 #define BSP_CFG_DCACHE_ENABLED (0)
-#endif
 #endif
 
 #ifndef BSP_CFG_DCACHE_FORCE_WRITETHROUGH
-#if (BSP_CFG_CPU_CORE == 0)
+#if (0U == BSP_CFG_CPU_CORE)
 #define BSP_CFG_DCACHE_FORCE_WRITETHROUGH (1)
 #else
 #define BSP_CFG_DCACHE_FORCE_WRITETHROUGH (0)
@@ -76,7 +86,6 @@
 #ifndef BSP_CFG_IOPORT_VOLTAGE_MODE_VCC
 #define BSP_CFG_IOPORT_VOLTAGE_MODE_VCC (0)
 #endif
-
 #ifndef BSP_CFG_IOPORT_VOLTAGE_MODE_VCC2
 #define BSP_CFG_IOPORT_VOLTAGE_MODE_VCC2 (0)
 #endif
@@ -84,12 +93,8 @@
 #ifndef BSP_CFG_SDRAM_ENABLED
 #define BSP_CFG_SDRAM_ENABLED (0)
 #endif
-
 #ifndef BSP_CFG_OSPI_B_STARTUP_ENABLED
 #define BSP_CFG_OSPI_B_STARTUP_ENABLED (0)
 #endif
 
-#define BSP_PRV_IELS_ENUM(vector) (ELC_##vector)
-/* clang-format on */
-
-#endif /* BSP_MCU_FAMILY_CFG_H_ */
+#endif /* BSP_MCU_RA8P1_FSP_DEFAULTS_BSP_MCU_FAMILY_CFG_H */

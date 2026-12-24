@@ -38,22 +38,46 @@ typedef struct
 
 KEEL_STATIC_ASSERT(sizeof(fault_record_t) <= 64u, "fault_record_t must fit inside 64 B RAM_FAULT");
 
-static fault_record_t g_fault_rec KEEL_USED KEEL_SECTION(".ram_fault");
+static fault_record_t g_fault_rec KEEL_USED KEEL_ALIGNED(32) KEEL_SECTION(".ram_fault");
+
+static void fault_dcache_clean(void)
+{
+#if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
+    if ((SCB->CCR & SCB_CCR_DC_Msk) != 0u)
+    {
+        SCB_CleanDCache_by_Addr((uint32_t *)&g_fault_rec, (int32_t)sizeof(g_fault_rec));
+    }
+#endif
+    __DSB();
+}
 
 KEEL_STATIC_ASSERT((uint32_t)KEEL_BSP_FAULT_EXCEPTION == 1u, "HardFault asm expects 1");
 KEEL_STATIC_ASSERT((uint32_t)KEEL_BSP_FAULT_NMI == 2u, "NMI asm expects 2");
 
-void cortex_m_exc_save(const uint32_t *frame, uint32_t fault_type);
+KEEL_NORETURN void cortex_m_exc_save(const uint32_t *frame, uint32_t fault_type);
 
 KEEL_WEAK void keel_bsp_fault_emergency_hook(void)
 {
+}
+
+static void fault_enter_emergency(void)
+{
+    __disable_irq();
+#if defined(__FPU_USED) && (__FPU_USED == 1U)
+    /* Cancel pending lazy FP state preservation so the emergency hook cannot nest-fault. */
+    FPU->FPCCR &= ~FPU_FPCCR_LSPACT_Msk;
+    __DSB();
+    __ISB();
+#endif
+    keel_bsp_fault_emergency_hook();
 }
 
 /* Capture CM3+ fault status registers into aux[0..3] on exceptions; zero on CM0+ or FATAL. */
 static void fault_record_store(uint32_t type, uint32_t pc, uint32_t lr, uint32_t psr, uint32_t sp,
                                uint32_t line, int32_t err, bool is_exc)
 {
-    g_fault_rec = (fault_record_t){0};
+    g_fault_rec.magic = 0u;
+    g_fault_rec.magic_inv = 0u;
     g_fault_rec.type = type;
     g_fault_rec.pc = pc;
     g_fault_rec.lr = lr;
@@ -61,6 +85,10 @@ static void fault_record_store(uint32_t type, uint32_t pc, uint32_t lr, uint32_t
     g_fault_rec.sp = sp;
     g_fault_rec.line = line;
     g_fault_rec.err = err;
+    for (uint32_t i = 0u; i < KEEL_BSP_FAULT_AUX_COUNT; i++)
+    {
+        g_fault_rec.aux[i] = 0u;
+    }
 #if defined(__CORTEX_M) && (__CORTEX_M >= 3U)
     if (is_exc)
     {
@@ -77,7 +105,7 @@ static void fault_record_store(uint32_t type, uint32_t pc, uint32_t lr, uint32_t
     g_fault_rec.magic = FAULT_MAGIC;
     g_fault_rec.magic_inv = ~FAULT_MAGIC;
     g_fault_rec.crc32 = keel_crc32((const uint8_t *)&g_fault_rec, offsetof(fault_record_t, crc32));
-    __DSB();
+    fault_dcache_clean();
 }
 
 static KEEL_NORETURN void fault_reset_forever(void)
@@ -94,21 +122,14 @@ static uint32_t fault_active_sp(void)
     return ((__get_CONTROL() & 2u) != 0u) ? __get_PSP() : __get_MSP();
 }
 
-KEEL_USED void cortex_m_exc_save(const uint32_t *frame, uint32_t fault_type)
+KEEL_NORETURN KEEL_USED void cortex_m_exc_save(const uint32_t *frame, uint32_t fault_type)
 {
     uintptr_t addr = (uintptr_t)frame;
     uint32_t pc = 0u;
     uint32_t lr = 0u;
     uint32_t psr = 0u;
 
-    __disable_irq();
-#if defined(__FPU_USED) && (__FPU_USED == 1U)
-    /* Cancel pending lazy FP state preservation so the emergency hook cannot nest-fault. */
-    FPU->FPCCR &= ~FPU_FPCCR_LSPACT_Msk;
-    __DSB();
-    __ISB();
-#endif
-    keel_bsp_fault_emergency_hook();
+    fault_enter_emergency();
     /* Only trust an exception frame that is 4-byte aligned inside usable SRAM. */
     if ((addr >= (uintptr_t)_sram_start) && (addr <= ((uintptr_t)_sram_end - 32u)) &&
         (((uintptr_t)_sram_end - (uintptr_t)_sram_start) >= 32u) && ((addr & 3u) == 0u))
@@ -121,42 +142,47 @@ KEEL_USED void cortex_m_exc_save(const uint32_t *frame, uint32_t fault_type)
     fault_reset_forever();
 }
 
-/* Reason: Cortex-M NMI vector; capture the stacked frame like HardFault without touching MSP. */
-__attribute__((naked)) void NMI_Handler(void)
+/* Reason: shared Cortex-M fault prologue; reset MSP only when it left [_sstack+256, _estack] so
+   an overflowed or corrupted stack cannot Lockup NMI or HardFault before saving the record. */
+static __attribute__((naked)) KEEL_USED void cortex_m_exc_entry(void)
 {
-    __asm volatile("movs r0, #4\n"
-                   "mov  r1, lr\n"
-                   "tst  r0, r1\n"
+    __asm volatile("movs r2, #4\n"
+                   "tst  r0, r2\n"
                    "beq  1f\n"
                    "mrs  r0, psp\n"
                    "b    2f\n"
                    "1:   mrs  r0, msp\n"
-                   "2:   movs r1, #2\n"
-                   "b    cortex_m_exc_save\n");
+                   "2:   "
+#if defined(__ARM_ARCH_8M_MAIN__) || defined(__ARM_ARCH_8_1M_MAIN__)
+                   "movs r3, #0\n"
+                   "msr  msplim, r3\n"
+#endif
+                   "mrs  r2, msp\n"
+                   "ldr  r3, =_sstack + 256\n"
+                   "cmp  r2, r3\n"
+                   "blo  3f\n"
+                   "ldr  r3, =_estack\n"
+                   "cmp  r2, r3\n"
+                   "bls  4f\n"
+                   "3:   ldr  r3, =_estack\n"
+                   "msr  msp, r3\n"
+                   "4:   bl   cortex_m_exc_save\n");
 }
 
-/* Reason: Cortex-M exception vector; reset MSP only when it left [sstack+256, estack] so an
-   overflowed or corrupted stack still yields a persisting fault record. */
+/* Reason: Cortex-M NMI vector; pass EXC_RETURN in r0 and type=2 in r1 to shared MSP-safe entry. */
+__attribute__((naked)) void NMI_Handler(void)
+{
+    __asm volatile("movs r1, #2\n"
+                   "mov  r0, lr\n"
+                   "bl   cortex_m_exc_entry\n");
+}
+
+/* Reason: Cortex-M HardFault vector; pass EXC_RETURN in r0 and type=1 in r1 to shared entry. */
 __attribute__((naked)) void HardFault_Handler(void)
 {
-    __asm volatile("movs r0, #4\n"
-                   "mov  r1, lr\n"
-                   "tst  r0, r1\n"
-                   "beq  1f\n"
-                   "mrs  r0, psp\n"
-                   "b    2f\n"
-                   "1:   mrs  r0, msp\n"
-                   "2:   mrs  r1, msp\n"
-                   "ldr  r2, =_sstack + 256\n"
-                   "cmp  r1, r2\n"
-                   "blo  3f\n"
-                   "ldr  r2, =_estack\n"
-                   "cmp  r1, r2\n"
-                   "bls  4f\n"
-                   "3:   ldr  r2, =_estack\n"
-                   "msr  msp, r2\n"
-                   "4:   movs r1, #1\n"
-                   "b    cortex_m_exc_save\n");
+    __asm volatile("movs r1, #1\n"
+                   "mov  r0, lr\n"
+                   "bl   cortex_m_exc_entry\n");
 }
 
 #if defined(__CORTEX_M) && (__CORTEX_M >= 3U)
@@ -164,6 +190,9 @@ __attribute__((naked)) void HardFault_Handler(void)
 void MemManage_Handler(void) __attribute__((alias("HardFault_Handler")));
 void BusFault_Handler(void) __attribute__((alias("HardFault_Handler")));
 void UsageFault_Handler(void) __attribute__((alias("HardFault_Handler")));
+#endif
+#if defined(__ARM_ARCH_8M_MAIN__) || defined(__ARM_ARCH_8_1M_MAIN__)
+void SecureFault_Handler(void) __attribute__((alias("HardFault_Handler")));
 #endif
 
 static bool fault_read_impl(keel_bsp_fault_info_t *out_info, bool clear_record)
@@ -192,7 +221,7 @@ static bool fault_read_impl(keel_bsp_fault_info_t *out_info, bool clear_record)
         g_fault_rec.magic = 0u;
         g_fault_rec.magic_inv = 0u;
         g_fault_rec.crc32 = 0u;
-        __DSB();
+        fault_dcache_clean();
     }
     return valid;
 }
@@ -224,8 +253,7 @@ KEEL_NORETURN void keel_assert_fail(const char *file, uint32_t line)
 {
     uint32_t caller_lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
 
-    __disable_irq();
-    keel_bsp_fault_emergency_hook();
+    fault_enter_emergency();
     fault_record_store((uint32_t)KEEL_BSP_FAULT_FATAL, 0u, caller_lr, 0u, fault_active_sp(), line,
                        (int32_t)KEEL_ERR_FAIL, false);
 
@@ -244,8 +272,7 @@ KEEL_NORETURN void keel_bsp_fatal(keel_err_t err)
 {
     uint32_t caller_lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
 
-    __disable_irq();
-    keel_bsp_fault_emergency_hook();
+    fault_enter_emergency();
     fault_record_store((uint32_t)KEEL_BSP_FAULT_FATAL, 0u, caller_lr, 0u, fault_active_sp(), 0u,
                        (int32_t)err, false);
     fault_reset_forever();

@@ -9,7 +9,7 @@
 /* Reason: linker script SRAM boundary symbols */
 /* NOLINTBEGIN(cert-dcl37-c,readability-identifier-naming) */
 extern uint8_t _sram_start[];
-extern uint8_t _sram_fault[];
+extern uint8_t _sram_end[];
 /* NOLINTEND(cert-dcl37-c,readability-identifier-naming) */
 
 KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
@@ -17,15 +17,16 @@ KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
     uint32_t initial_sp = 0u;
     uint32_t reset_handler = 0u;
 
-    /* Validate the target vector table before masking IRQs or touching any hardware. */
-    if ((vector_addr & 3u) == 0u)
+    /* Validate the target vector table (Cortex-M VTOR requires >= 128 B alignment) before
+     * masking IRQs or touching any hardware. */
+    if ((vector_addr & 0x7Fu) == 0u)
     {
         initial_sp = *(const uint32_t *)(uintptr_t)vector_addr;
         reset_handler = *(const uint32_t *)(uintptr_t)(vector_addr + 4u);
     }
-    if (((vector_addr & 3u) != 0u) || ((initial_sp & 7u) != 0u) ||
+    if (((vector_addr & 0x7Fu) != 0u) || ((initial_sp & 7u) != 0u) ||
         (initial_sp <= (uint32_t)(uintptr_t)_sram_start) ||
-        (initial_sp > (uint32_t)(uintptr_t)_sram_fault) || ((reset_handler & 1u) == 0u))
+        (initial_sp > (uint32_t)(uintptr_t)_sram_end) || ((reset_handler & 1u) == 0u))
     {
         keel_bsp_fatal(KEEL_ERR_FAIL);
     }
@@ -45,7 +46,24 @@ KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
         NVIC->ICPR[i] = 0xFFFFFFFFu;
     }
 
-    /* Relocate VTOR and restore reset-state interrupt masks, fault enables, and FPU flags. */
+    /* Relocate VTOR and restore reset-state interrupt masks, fault enables, caches, MPU, FPU. */
+#if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
+    if ((SCB->CCR & SCB_CCR_DC_Msk) != 0u)
+    {
+        SCB_DisableDCache();
+    }
+#endif
+#if defined(__ICACHE_PRESENT) && (__ICACHE_PRESENT == 1U)
+    if ((SCB->CCR & SCB_CCR_IC_Msk) != 0u)
+    {
+        SCB_DisableICache();
+    }
+#endif
+#if defined(__MPU_PRESENT) && (__MPU_PRESENT == 1U)
+    MPU->CTRL = 0u;
+    __DSB();
+    __ISB();
+#endif
     SCB->VTOR = vector_addr;
 #if defined(__FPU_USED) && (__FPU_USED == 1U)
     FPU->FPCCR &= ~FPU_FPCCR_LSPACT_Msk;
@@ -55,6 +73,10 @@ KEEL_NORETURN void cortex_m_jump_to_image(uint32_t vector_addr)
         ~(SCB_SHCSR_USGFAULTENA_Msk | SCB_SHCSR_BUSFAULTENA_Msk | SCB_SHCSR_MEMFAULTENA_Msk);
     __set_BASEPRI(0u);
     __set_FAULTMASK(0u);
+#endif
+#if defined(__ARM_ARCH_8M_MAIN__) || defined(__ARM_ARCH_8_1M_MAIN__)
+    __set_MSPLIM(0u);
+    __set_PSPLIM(0u);
 #endif
     __set_CONTROL(0u);
     /* Target Reset_Handler expects reset state (PRIMASK=0): enable IRQs before branching. */

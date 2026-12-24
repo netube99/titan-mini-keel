@@ -45,7 +45,9 @@ SECTIONS
     *(.text*)
     *(.glue_7)
     *(.glue_7t)
-    *(.eh_frame)
+    *(.vfp11_veneer)
+    *(.v4_bx)
+    *(.eh_frame*)
     KEEP(*(.init))
     KEEP(*(.fini))
     . = ALIGN(4);
@@ -108,6 +110,8 @@ SECTIONS
     _sdata = .;
     *(.data)
     *(.data*)
+    *(.tm_clone_table)
+    *(.jcr)
     . = ALIGN(4);
     *(.ramfunc)
     *(.ramfunc*)
@@ -144,7 +148,30 @@ SECTIONS
     . = ALIGN(4);
     _eram_fault = .;
   } >RAM_FAULT :NONE
-  .ARM.attributes 0 : { *(.ARM.attributes) }
+  /* Standard non-allocatable metadata & DWARF 2-5 sections (keeps --orphan-handling=warn clean). */
+  .comment 0 : { *(.comment) }
+  .debug_info     0 : { *(.debug_info .gnu.linkonce.wi.*) }
+  .debug_abbrev   0 : { *(.debug_abbrev) }
+  .debug_line     0 : { *(.debug_line .debug_line.* .debug_line_end) }
+  .debug_frame    0 : { *(.debug_frame) }
+  .debug_str      0 : { *(.debug_str) }
+  .debug_loc      0 : { *(.debug_loc) }
+  .debug_ranges   0 : { *(.debug_ranges) }
+  .debug_aranges  0 : { *(.debug_aranges) }
+  .debug_pubnames 0 : { *(.debug_pubnames) }
+  .debug_pubtypes 0 : { *(.debug_pubtypes) }
+  .debug_macinfo  0 : { *(.debug_macinfo) }
+  .debug_types    0 : { *(.debug_types) }
+  .debug_addr     0 : { *(.debug_addr) }
+  .debug_line_str 0 : { *(.debug_line_str) }
+  .debug_loclists 0 : { *(.debug_loclists) }
+  .debug_macro    0 : { *(.debug_macro) }
+  .debug_names    0 : { *(.debug_names) }
+  .debug_rnglists 0 : { *(.debug_rnglists) }
+  .debug_str_offsets 0 : { *(.debug_str_offsets) }
+  .debug_sup      0 : { *(.debug_sup) }
+  .ARM.attributes 0 : { KEEP(*(.ARM.attributes)) KEEP(*(.gnu.attributes)) }
+  /DISCARD/ : { *(.note.GNU-stack) *(.gnu.lto_*) *(.iplt) *(.igot.plt) *(.rel.iplt) }
 }
 
 /* Link-time invariants: vector alignment, fault blackbox, strong HardFault, stack bounds. */
@@ -153,4 +180,5 @@ ASSERT(((ORIGIN(FLASH) & (KEEL_VTOR_ALIGN - 1)) == 0) &&
 ASSERT((ADDR(.ram_fault) & 31) == 0, ".ram_fault must be 32-byte aligned")
 ASSERT(SIZEOF(.ram_fault) > 0, ".ram_fault must not be empty")
 ASSERT(HardFault_Handler != Default_Handler, "HardFault_Handler fell back to Default_Handler")
+ASSERT(_Min_Stack_Size >= 384, "_Min_Stack_Size must be at least 384 B for fault stack recovery")
 ASSERT(_estack <= (ORIGIN(RAM) + LENGTH(RAM)), "._stack overflows usable RAM")

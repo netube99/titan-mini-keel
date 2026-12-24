@@ -58,7 +58,7 @@ keel_err_t keel_bsp_watchdog_init(uint32_t timeout_ms)
     g_wdt_enabled = true;
     return KEEL_OK;
 #else
-    /* Hardware WDT is owned by CPU0 (primary core supervises CPU1 via IPC heartbeat). */
+    /* Hardware WDT is owned by CPU0; CPU0 supervises CPU1 via dual-core heartbeat. */
     KEEL_UNUSED(timeout_ms);
     return KEEL_OK;
 #endif

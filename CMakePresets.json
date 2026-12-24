@@ -60,12 +60,12 @@
       }
     },
     {
-      "name": "titan_mini_cm85_blinky",
-      "displayName": "Titan Mini CPU0 (Cortex-M85) baremetal blinky + IPC supervisor",
+      "name": "cm85_minimal",
+      "displayName": "Titan Board Mini CPU0 (RA8P1 CM85 @ 1 GHz, baremetal)",
       "inherits": "_base_arm_gcc",
       "cacheVariables": {
         "KEEL_BOARD": "titan_mini_cm85",
-        "KEEL_TARGET": "cm85_blinky"
+        "KEEL_TARGET": "cm85_minimal"
       },
       "vendor": {
         "keel": {
@@ -77,12 +77,12 @@
       }
     },
     {
-      "name": "titan_mini_cm85_rtos",
-      "displayName": "Titan Mini CPU0 (Cortex-M85) FreeRTOS + UART/RTT + IPC",
+      "name": "cm85_freertos",
+      "displayName": "Titan Board Mini CPU0 (RA8P1 CM85 @ 1 GHz, FreeRTOS)",
       "inherits": "_base_arm_gcc",
       "cacheVariables": {
         "KEEL_BOARD": "titan_mini_cm85",
-        "KEEL_TARGET": "cm85_rtos"
+        "KEEL_TARGET": "cm85_freertos"
       },
       "vendor": {
         "keel": {
@@ -90,20 +90,19 @@
             "tools": ["arm-none-eabi-gcc"],
             "submodules": [
               "third_party/sdk-bsp-ra8p1-titan-mini",
-              "third_party/freertos_kernel",
-              "third_party/segger_rtt"
+              "third_party/freertos_kernel"
             ]
           }
         }
       }
     },
     {
-      "name": "titan_mini_cm33_worker",
-      "displayName": "Titan Mini CPU1 (Cortex-M33) baremetal IPC worker",
+      "name": "cm33_minimal",
+      "displayName": "Titan Board Mini CPU1 (RA8P1 CM33 @ 250 MHz, baremetal)",
       "inherits": "_base_arm_gcc",
       "cacheVariables": {
         "KEEL_BOARD": "titan_mini_cm33",
-        "KEEL_TARGET": "cm33_worker"
+        "KEEL_TARGET": "cm33_minimal"
       },
       "vendor": {
         "keel": {
@@ -120,8 +119,8 @@
     { "name": "host_tests_asan", "configurePreset": "host_tests_asan" },
     { "name": "host_tests_tsan", "configurePreset": "host_tests_tsan" },
     { "name": "host_tests_freertos", "configurePreset": "host_tests_freertos" },
-    { "name": "titan_mini_cm85_blinky", "configurePreset": "titan_mini_cm85_blinky" },
-    { "name": "titan_mini_cm85_rtos", "configurePreset": "titan_mini_cm85_rtos" },
-    { "name": "titan_mini_cm33_worker", "configurePreset": "titan_mini_cm33_worker" }
+    { "name": "cm85_minimal", "configurePreset": "cm85_minimal" },
+    { "name": "cm85_freertos", "configurePreset": "cm85_freertos" },
+    { "name": "cm33_minimal", "configurePreset": "cm33_minimal" }
   ]
 }

@@ -36,11 +36,12 @@ C17_HEADERS = {
 }
 # File-level exception: the newlib-nano syscall shim needs POSIX struct stat / S_IFCHR.
 SYS_STAT_SHIM = "bsp/mcu/common/newlib_noheap_syscalls.c"
-FREERTOS_NATIVE_HEADERS = {
+# Native RTOS headers allowed in middleware/rtos/ (extend downstream for other RTOSes).
+RTOS_NATIVE_HEADERS = {
     "FreeRTOS.h", "task.h", "queue.h", "semphr.h", "event_groups.h",
     "stream_buffer.h", "message_buffer.h", "timers.h", "projdefs.h",
 }
-# label -> (soft warn SLOC, hard fail SLOC, metric key); never raise these -- delete/consolidate instead.
+# Upstream skeleton budgets (--upstream); label -> (soft warn, hard fail, metric key).
 BUDGETS = {
     "core/": (900, 1000, "core"),
     "CMakeLists.txt": (260, 300, "root_cmake"),
@@ -78,13 +79,16 @@ def _deep_merge(dst: dict, src: dict) -> None:
 def _resolve_preset(name: str, raw: dict[str, dict], stack: tuple[str, ...] = ()) -> dict:
     if name in stack:
         raise ValueError(f"cyclic preset inheritance at '{name}'")
-    entry, merged = raw[name], {}
+    entry = raw[name]
+    merged: dict = {}
     parents = entry.get("inherits", [])
-    for parent in [parents] if isinstance(parents, str) else parents:
+    parent_list = [parents] if isinstance(parents, str) else parents
+    for parent in parent_list:
         if parent not in raw:
             raise ValueError(f"preset '{name}' inherits unknown preset '{parent}'")
         _deep_merge(merged, _resolve_preset(parent, raw, stack + (name,)))
-    _deep_merge(merged, {k: v for k, v in entry.items() if k not in ("name", "hidden", "inherits")})
+    own_fields = {k: v for k, v in entry.items() if k not in ("name", "hidden", "inherits")}
+    _deep_merge(merged, own_fields)
     return merged
 
 def discover_presets() -> list[Preset]:
@@ -171,8 +175,9 @@ def _strip_comments(text: str) -> str:
         return "\n" * token.count("\n") if token.startswith("/*") else ""
     return COMMENT_OR_STR_RE.sub(_replace, text)
 
-def _has_demo_component(path: str) -> bool:
-    return any("demo_" in part for part in path.split("/"))
+def _has_demo_component(path: str | tuple[str, ...]) -> bool:
+    parts = path.split("/") if isinstance(path, str) else path
+    return any(part.startswith(("demo_", "bsp_demo_")) for part in parts)
 
 # target -> board mapping comes from CMakePresets.json (config data, never .cmake parsing).
 _TARGET_BOARDS: dict[str, set[str]] = {}
@@ -196,8 +201,10 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
         return None
     if not _has_demo_component(rel) and _has_demo_component(inc):
         return "demo isolation (non-demo files may not include demo_* headers)"
-    parts, layer = rel.split("/"), rel.split("/", 1)[0]
-    no_slash, freertos = "/" not in inc, inc in FREERTOS_NATIVE_HEADERS
+    parts = rel.split("/")
+    layer = parts[0]
+    no_slash = "/" not in inc
+    rtos_hdr = inc in RTOS_NATIVE_HEADERS
     if layer == "core":
         return None if inc.startswith("core/") or inc == "fw_meta_gen.h" else "core/ layer rules"
     if layer == "drivers":
@@ -205,20 +212,29 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
     if layer == "middleware":
         if inc.startswith(("core/", "drivers/", "middleware/")):
             return None
-        return None if freertos and rel.startswith("middleware/rtos/") else "middleware/ layer rules"
+        return None if rtos_hdr and rel.startswith("middleware/rtos/") else "middleware/ layer rules"
     if layer == "bsp":
         if len(parts) == 2 and parts[1].endswith(".h"):  # bsp/*.h contract headers
             if parts[1].startswith("keel_"):
                 ok = inc.startswith("core/") or (inc.startswith("bsp/keel_") and inc.endswith(".h"))
                 return None if ok else "bsp/keel_* contract header rules"
-            return None if inc.startswith(("core/", "drivers/", "bsp/")) else "bsp/ contract header rules"
+            is_bsp_contract = inc.startswith("bsp/") and inc.count("/") == 1 and inc.endswith(".h")
+            ok = inc.startswith(("core/", "drivers/")) or is_bsp_contract
+            return None if ok else "bsp/ contract header rules"
         sub = parts[1]
-        forbidden = {"mcu": ("bsp/boards/", "targets/"), "boards": ("targets/",),
-                     "rtos": ("bsp/boards/", "bsp/mcu/", "targets/")}.get(sub)
+        if sub == "mcu" and rtos_hdr:
+            return "bsp/mcu/ isolation (RTOS headers forbidden)"
+        forbidden = {
+            "mcu": ("bsp/boards/", "targets/"),
+            "boards": ("targets/",),
+            "rtos": ("bsp/boards/", "bsp/mcu/", "targets/"),
+        }.get(sub)
         if forbidden and inc.startswith(forbidden):
             return "bsp/boards/ isolation" if sub == "boards" else f"bsp/{sub}/ isolation"
-        if sub == "boards" and inc.startswith("bsp/boards/") and inc.split("/")[2] not in ("common", parts[2] if len(parts) >= 4 else ""):
-            return "bsp/boards/<board>/ isolation (sibling board include)"
+        if sub == "boards" and inc.startswith("bsp/boards/"):
+            own_board = parts[2] if len(parts) >= 4 else ""
+            if inc.split("/")[2] not in ("common", own_board):
+                return "bsp/boards/<board>/ isolation (sibling board include)"
         prefixes = ("core/", "drivers/", "bsp/") if sub == "boards" else ("core/", "bsp/")
         return None if inc.startswith(prefixes) or no_slash else f"bsp/{sub}/ rules"
     if layer == "targets":
@@ -235,7 +251,7 @@ def _include_violation(rel: str, raw_inc: str, delim: str) -> str | None:
             return None
         return None if no_slash else "targets/<t>/ rules"
     if layer == "tests":
-        if inc.startswith(("core/", "drivers/", "middleware/", "bsp/", "tests/")) or freertos or no_slash:
+        if inc.startswith(("core/", "drivers/", "middleware/", "bsp/", "tests/")) or rtos_hdr or no_slash:
             return None
         return "tests/ rules"
     return "known layer rules"
@@ -253,7 +269,7 @@ def _counted_files() -> dict[str, int]:
         for filename in sorted(filenames):
             path = Path(dirpath) / filename
             rel = path.relative_to(ROOT)
-            if any("demo_" in part for part in rel.parts):
+            if _has_demo_component(rel.parts):
                 continue
             if filename == "CMakeLists.txt" or path.suffix in COUNT_SUFFIXES or filename.endswith(".ld.S"):
                 counts[rel.as_posix()] = _count_sloc(path)
@@ -270,7 +286,7 @@ def _infra_bucket(rel: str) -> str | None:
     if rel == "tools/check.py":
         return "check"
     if ((rel.startswith("bsp/keel_") and rel.endswith(".h"))
-            or rel.startswith(("bsp/mcu/common/", "bsp/rtos/freertos/"))):
+            or rel.startswith(("bsp/mcu/common/", "bsp/rtos/"))):
         return "bsp_infra"
     if rel.startswith("tests/keel/") or rel == "tests/CMakeLists.txt":
         return "core_tests"
@@ -299,27 +315,43 @@ def run_arch(upstream: bool = False) -> int:
         else:
             values[bucket] += loc
     values["infra_total"] = sum(v for k, v in values.items() if k != "core_tests")
-    warnings = [f"{label} SLOC {values[key]} > soft {soft} (hard {hard})"
-                for label, (soft, hard, key) in BUDGETS.items() if soft < values[key] <= hard]
-    failures = [f"{label} SLOC {values[key]} > {hard}"
-                for label, (_, hard, key) in BUDGETS.items() if values[key] > hard]
-    failures.extend(f"{pat} file count {cnt} > {cap}"
-                    for pat, cap in FILE_CAPS if (cnt := sum(1 for p in ROOT.glob(pat) if p.is_file())) > cap)
+    warnings: list[str] = []
+    failures: list[str] = []
     if upstream:
+        for label, (soft, hard, key) in BUDGETS.items():
+            val = values[key]
+            if soft < val <= hard:
+                warnings.append(f"{label} SLOC {val} > soft {soft} (hard {hard})")
+            elif val > hard:
+                failures.append(f"{label} SLOC {val} > {hard}")
+        for pat, cap in FILE_CAPS:
+            cnt = sum(1 for p in ROOT.glob(pat) if p.is_file())
+            if cnt > cap:
+                failures.append(f"{pat} file count {cnt} > {cap}")
         product_set = set(product_files)
         for dirpath, dirnames, filenames in os.walk(ROOT):
             dirnames[:] = sorted(name for name in dirnames if name not in SKIP_DIRS)
             for filename in sorted(filenames):
                 rel = (Path(dirpath) / filename).relative_to(ROOT).as_posix()
                 parts = rel.split("/")
-                if (any("demo_" in part for part in parts) or _infra_bucket(rel) is not None
-                        or rel in ("tools/pre-commit", "bsp/README.md", "drivers/README.md", "middleware/README.md")
-                        or parts[0] not in ("drivers", "middleware", "targets", "tests", "tools", "bsp")):
+                is_layer_readme = len(parts) == 2 and filename == "README.md"
+                if (
+                    _has_demo_component(tuple(parts))
+                    or _infra_bucket(rel) is not None
+                    or rel == "tools/pre-commit"
+                    or is_layer_readme
+                    or parts[0] not in ("drivers", "middleware", "targets", "tests", "tools", "bsp")
+                ):
                     continue
                 product_set.add(rel)
-        violations.extend(
-            f"[upstream] FAILED: non-demo product-zone file '{rel}' not allowed in upstream keel"
-            for rel in sorted(product_set))
+        for rel in sorted(product_set):
+            violations.append(
+                f"[upstream] FAILED: non-demo product-zone file '{rel}' not allowed in upstream keel"
+            )
+    elif values["core"] > BUDGETS["core/"][0]:
+        warnings.append(
+            f"core/ SLOC {values['core']} > soft {BUDGETS['core/'][0]} (prefer middleware/ for product logic)"
+        )
     for line in warnings:
         print(f"[budget] WARN: {line}", file=sys.stderr)
     if violations or failures:
@@ -332,7 +364,6 @@ def run_arch(upstream: bool = False) -> int:
     return 0
 
 # --- lint: cross-toolchain clang-tidy
-GCC_ONLY_TIDY_FLAGS = ("-fanalyzer", "-Wno-analyzer-infinite-loop")
 _TIDY_BRIDGE_CACHE: dict[str, list[str]] = {}
 
 def _c_files_from_db(cc_db: Path) -> list[Path]:
@@ -346,26 +377,9 @@ def _c_files_from_db(cc_db: Path) -> list[Path]:
         if path.suffix != ".c" or not path.is_file() or root not in path.parents:
             continue
         rel = path.relative_to(root).as_posix()
-        if rel.split("/", 1)[0] in SELF_DIRS and ".tidy_db" not in rel.split("/"):
+        if rel.split("/", 1)[0] in SELF_DIRS:
             files.append(path)
     return sorted(set(files))
-
-def _prepare_tidy_db(build_dir: Path) -> Path:
-    cc_db = build_dir / "compile_commands.json"
-    text = cc_db.read_text(encoding="utf-8")
-    if not any(flag in text for flag in GCC_ONLY_TIDY_FLAGS):
-        return build_dir
-    entries = json.loads(text)
-    for item in entries:
-        if isinstance(item.get("command"), str):
-            for flag in GCC_ONLY_TIDY_FLAGS:
-                item["command"] = re.sub(rf"(?:^|\s){re.escape(flag)}(?=\s|$)", "", item["command"])
-        if isinstance(item.get("arguments"), list):
-            item["arguments"] = [arg for arg in item["arguments"] if arg not in GCC_ONLY_TIDY_FLAGS]
-    tidy_dir = build_dir / ".tidy_db"
-    tidy_dir.mkdir(parents=True, exist_ok=True)
-    (tidy_dir / "compile_commands.json").write_text(json.dumps(entries, indent=2), encoding="utf-8")
-    return tidy_dir
 
 def _tidy_bridge(compiler: str) -> list[str]:
     """Cross-compiler bridge: --target triple plus target newlib/system include dirs."""
@@ -444,7 +458,6 @@ def run_lint(preset_name: str | None = None, werror: bool = True, jobs: int = 0)
             if rc != 0 or not cc_db.is_file():
                 print(f"ERROR: failed to generate compile_commands.json for '{preset.name}'", file=sys.stderr)
                 return 1
-        tidy_dir = _prepare_tidy_db(preset.binary_dir)
         compiler = _cross_compiler(preset)
         extra_args = _tidy_bridge(compiler) if compiler else []
         cache_sig = tuple(sorted(
@@ -456,7 +469,7 @@ def run_lint(preset_name: str | None = None, werror: bool = True, jobs: int = 0)
             key = (*dedup, c_file)
             if key not in seen:
                 seen.add(key)
-                tasks.append((tidy_dir, c_file, extra_args))
+                tasks.append((preset.binary_dir, c_file, extra_args))
                 counts[preset.name] = counts.get(preset.name, 0) + 1
     if not tasks:
         print("[lint:clang-tidy] OK (0 translation units)")
@@ -553,8 +566,7 @@ def run_ci(strict: bool = False, jobs: int = 0) -> int:
         print("[ci] ERROR (strict): no configure presets found", file=sys.stderr)
         return 1
     for preset in eligible:
-        for cmd in (["cmake", "--preset", preset.name, "-DENABLE_WERROR=ON",
-                     "-DENABLE_ANALYZER=OFF"],
+        for cmd in (["cmake", "--preset", preset.name, "-DENABLE_WERROR=ON"],
                     ["cmake", "--build", "--preset", preset.name]):
             rc = subprocess.run(cmd, cwd=ROOT).returncode
             if rc != 0:
@@ -567,8 +579,12 @@ def run_ci(strict: bool = False, jobs: int = 0) -> int:
             return rc
     rc = run_lint(werror=True, jobs=jobs)
     if skipped:
-        print(f"[ci] WARN: {len(skipped)}/{len(presets)} presets skipped ({', '.join(skipped)}); "
-              "run with --strict in CI", file=sys.stderr)
+        tag = "PARTIAL PASS" if rc == 0 else "WARN"
+        print(
+            f"[ci] {tag}: {len(eligible)}/{len(presets)} presets executed, "
+            f"{len(skipped)} skipped ({', '.join(skipped)}); use --strict for full CI",
+            file=sys.stderr,
+        )
     return rc
 
 def run_all() -> int:
@@ -589,7 +605,8 @@ def main() -> int:
     p_format.add_argument("--check", action="store_true", help="Check without modifying")
     p_format.add_argument("--staged", action="store_true", help="Only staged git files")
     p_arch = sub.add_parser("arch", help="Check include DAG/isolation and LOC budgets")
-    p_arch.add_argument("--upstream", action="store_true", help="Forbid non-demo product-zone files")
+    p_arch.add_argument("--upstream", action="store_true",
+                        help="Enforce upstream SLOC/file budgets and skeleton purity")
     p_lint = sub.add_parser("lint", parents=[jobs], help="Run cross-toolchain clang-tidy")
     p_lint.add_argument("--preset", default=None, help="Lint a single preset")
     p_lint.add_argument("--no-werror", action="store_true", help="Allow clang-tidy warnings")

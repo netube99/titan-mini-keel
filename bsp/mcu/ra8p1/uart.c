@@ -1,119 +1,99 @@
-#include "bsp/mcu/ra8p1/mcu_port.h"
+#include "mcu_port.h"
+
+#include "bsp_api.h"
+#include "r_ioport.h"
+#include "r_sci_b_uart.h"
 #include "core/err.h"
 #include "core/port.h"
-#include "r_sci_b_uart.h"
+#include "core/types.h"
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-#define RA8P1_UART_EMERG_POLL_LIMIT 200000u
 #define RA8P1_UART_BAUD_ERROR_X1000 5000u
-#define RA8P1_UART_CH_STRIDE 0x100u
+#define RA8P1_UART_EMERG_POLL_LIMIT 500000u
+#define RA8P1_SCI_CHR_8BIT 2u
+#define RA8P1_SCI_CFCLR_ALL 0xFFFFFFFFu
 
-static sci_b_uart_instance_ctrl_t g_diag_ctrl;
-static sci_b_baud_setting_t g_diag_baud;
 static ioport_instance_ctrl_t g_ioport_ctrl;
-static bool g_ioport_opened = false;
+static bool g_ioport_ready = false;
 
 static R_SCI_B0_Type *ra8p1_sci_reg(uint8_t channel)
 {
-    uintptr_t base = (uintptr_t)R_SCI0 + ((uintptr_t)channel * (uintptr_t)RA8P1_UART_CH_STRIDE);
-
-    return (R_SCI_B0_Type *)base;
+    switch (channel)
+    {
+    case 0u:
+        return R_SCI_B0;
+    case 1u:
+        return R_SCI_B1;
+    case 2u:
+        return R_SCI_B2;
+    case 3u:
+        return R_SCI_B3;
+    case 4u:
+        return R_SCI_B4;
+    case 5u:
+        return R_SCI_B5;
+    case 6u:
+        return R_SCI_B6;
+    case 7u:
+        return R_SCI_B7;
+    case 8u:
+        return R_SCI_B8;
+    case 9u:
+        return R_SCI_B9;
+    default:
+        return NULL;
+    }
 }
 
-static keel_err_t ra8p1_ioport_ensure_open(void)
+keel_err_t ra8p1_ioport_init(void)
 {
     static const ioport_cfg_t empty_cfg = {
         .number_of_pins = 0u,
         .p_pin_cfg_data = NULL,
+        .p_extend = NULL,
     };
 
-    if (!g_ioport_opened)
+    if (g_ioport_ready)
     {
-        if (R_IOPORT_Open(&g_ioport_ctrl, &empty_cfg) != FSP_SUCCESS)
-        {
-            return KEEL_ERR_FAIL;
-        }
-        g_ioport_opened = true;
+        return KEEL_OK;
     }
-    return KEEL_OK;
-}
-
-keel_err_t ra8p1_gpio_output_init(bsp_io_port_pin_t pin, bool high)
-{
-    uint32_t cfg =
-        (uint32_t)IOPORT_CFG_PORT_DIRECTION_OUTPUT |
-        (high ? (uint32_t)IOPORT_CFG_PORT_OUTPUT_HIGH : (uint32_t)IOPORT_CFG_PORT_OUTPUT_LOW);
-
-    if (ra8p1_ioport_ensure_open() != KEEL_OK)
+    if (R_IOPORT_Open(&g_ioport_ctrl, &empty_cfg) != FSP_SUCCESS)
     {
         return KEEL_ERR_FAIL;
     }
-    if (R_IOPORT_PinCfg(&g_ioport_ctrl, pin, cfg) != FSP_SUCCESS)
-    {
-        return KEEL_ERR_FAIL;
-    }
+    g_ioport_ready = true;
     return KEEL_OK;
 }
 
-void ra8p1_gpio_write(bsp_io_port_pin_t pin, bool high)
+keel_err_t ra8p1_pin_cfg(bsp_io_port_pin_t pin, uint32_t cfg)
 {
-    (void)R_IOPORT_PinWrite(&g_ioport_ctrl, pin, high ? BSP_IO_LEVEL_HIGH : BSP_IO_LEVEL_LOW);
-}
+    keel_err_t err = ra8p1_ioport_init();
 
-void ra8p1_gpio_toggle(bsp_io_port_pin_t pin)
-{
-    bsp_io_level_t level = BSP_IO_LEVEL_LOW;
-
-    if (R_IOPORT_PinRead(&g_ioport_ctrl, pin, &level) == FSP_SUCCESS)
+    if (err != KEEL_OK)
     {
-        (void)R_IOPORT_PinWrite(&g_ioport_ctrl, pin,
-                                (level == BSP_IO_LEVEL_HIGH) ? BSP_IO_LEVEL_LOW
-                                                             : BSP_IO_LEVEL_HIGH);
+        return err;
     }
+    return (R_IOPORT_PinCfg(&g_ioport_ctrl, pin, cfg) == FSP_SUCCESS) ? KEEL_OK : KEEL_ERR_FAIL;
 }
 
-keel_err_t ra8p1_uart_init(const ra8p1_uart_cfg_t *cfg, uint32_t baudrate)
+keel_err_t ra8p1_pin_write(bsp_io_port_pin_t pin, bsp_io_level_t level)
 {
-    sci_b_uart_extended_cfg_t ext_cfg = {
-        .clock = SCI_B_UART_CLOCK_INT,
-        .rx_edge_start = SCI_B_UART_START_BIT_FALLING_EDGE,
-        .noise_cancel = SCI_B_UART_NOISE_CANCELLATION_DISABLE,
-        .rx_fifo_trigger = SCI_B_UART_RX_FIFO_TRIGGER_MAX,
-        .p_baud_setting = &g_diag_baud,
-        .flow_control = SCI_B_UART_FLOW_CONTROL_RTS,
-        .flow_control_pin = (bsp_io_port_pin_t)UINT16_MAX,
-        .rs485_setting =
-            {
-                .enable = SCI_B_UART_RS485_DISABLE,
-                .polarity = SCI_B_UART_RS485_DE_POLARITY_HIGH,
-                .assertion_time = 1u,
-                .negation_time = 1u,
-            },
-        .delay_cycles = 0u,
-    };
-    uart_cfg_t uart_cfg = {
-        .channel = 0u,
-        .data_bits = UART_DATA_BITS_8,
-        .parity = UART_PARITY_OFF,
-        .stop_bits = UART_STOP_BITS_1,
-        .p_callback = NULL,
-        .p_context = NULL,
-        .p_extend = &ext_cfg,
-        .p_transfer_tx = NULL,
-        .p_transfer_rx = NULL,
-        .rxi_ipl = BSP_IRQ_DISABLED,
-        .txi_ipl = BSP_IRQ_DISABLED,
-        .tei_ipl = BSP_IRQ_DISABLED,
-        .eri_ipl = BSP_IRQ_DISABLED,
-        .rxi_irq = FSP_INVALID_VECTOR,
-        .txi_irq = FSP_INVALID_VECTOR,
-        .tei_irq = FSP_INVALID_VECTOR,
-        .eri_irq = FSP_INVALID_VECTOR,
-    };
+    keel_err_t err = ra8p1_ioport_init();
+
+    if (err != KEEL_OK)
+    {
+        return err;
+    }
+    return (R_IOPORT_PinWrite(&g_ioport_ctrl, pin, level) == FSP_SUCCESS) ? KEEL_OK : KEEL_ERR_FAIL;
+}
+
+keel_err_t ra8p1_uart_open(const ra8p1_uart_cfg_t *cfg, uint32_t baudrate)
+{
     R_SCI_B0_Type *reg = NULL;
+    sci_b_baud_setting_t baud = {0};
     uint32_t spins = 0u;
 
     if ((cfg == NULL) || (baudrate == 0u))
@@ -121,30 +101,35 @@ keel_err_t ra8p1_uart_init(const ra8p1_uart_cfg_t *cfg, uint32_t baudrate)
         return KEEL_ERR_INVALID_ARG;
     }
 
-    if (ra8p1_ioport_ensure_open() != KEEL_OK)
+    reg = ra8p1_sci_reg(cfg->channel);
+    if (reg == NULL)
     {
-        return KEEL_ERR_FAIL;
+        return KEEL_ERR_INVALID_ARG;
     }
-    if ((R_IOPORT_PinCfg(&g_ioport_ctrl, cfg->tx_pin, cfg->pin_cfg) != FSP_SUCCESS) ||
-        (R_IOPORT_PinCfg(&g_ioport_ctrl, cfg->rx_pin, cfg->pin_cfg) != FSP_SUCCESS))
+
+    if ((ra8p1_pin_cfg(cfg->tx_pin, cfg->pin_cfg) != KEEL_OK) ||
+        (ra8p1_pin_cfg(cfg->rx_pin, cfg->pin_cfg) != KEEL_OK))
     {
         return KEEL_ERR_FAIL;
     }
 
-    if (R_SCI_B_UART_BaudCalculate(baudrate, false, RA8P1_UART_BAUD_ERROR_X1000, &g_diag_baud) !=
+    if (R_SCI_B_UART_BaudCalculate(baudrate, false, RA8P1_UART_BAUD_ERROR_X1000, &baud) !=
         FSP_SUCCESS)
     {
         return KEEL_ERR_FAIL;
     }
 
-    uart_cfg.channel = cfg->channel;
-    if (R_SCI_B_UART_Open(&g_diag_ctrl, &uart_cfg) != FSP_SUCCESS)
-    {
-        return KEEL_ERR_FAIL;
-    }
+    /* Configure SCI_B for polling async 8N1 TX without FSP's unconditional RIST wait. */
+    R_BSP_MODULE_START(FSP_IP_SCI, cfg->channel);
+    reg->CCR0 = R_SCI_B0_CCR0_IDSEL_Msk;
+    reg->CCR3 = R_SCI_B0_CCR3_LSBF_Msk | (RA8P1_SCI_CHR_8BIT << R_SCI_B0_CCR3_CHR_Pos) |
+                R_SCI_B0_CCR3_RXDESEL_Msk;
+    reg->CCR2 = baud.baudrate_bits;
+    reg->CCR1 = R_SCI_B0_CCR1_SPB2DT_Msk | R_SCI_B0_CCR1_SPB2IO_Msk;
+    reg->CCR4 = 0u;
+    reg->CFCLR = RA8P1_SCI_CFCLR_ALL;
+    reg->CCR0 = R_SCI_B0_CCR0_IDSEL_Msk | R_SCI_B0_CCR0_TE_Msk;
 
-    reg = ra8p1_sci_reg(cfg->channel);
-    reg->CCR0 |= R_SCI_B0_CCR0_TE_Msk;
     while (reg->CESR_b.TIST == 0u)
     {
         if (spins >= RA8P1_UART_EMERG_POLL_LIMIT)
@@ -172,8 +157,12 @@ keel_err_t ra8p1_uart_write(const ra8p1_uart_cfg_t *cfg, const uint8_t *data, si
     }
 
     reg = ra8p1_sci_reg(cfg->channel);
-    start_ms = keel_tick_ms();
+    if (reg == NULL)
+    {
+        return KEEL_ERR_INVALID_ARG;
+    }
 
+    start_ms = keel_tick_ms();
     for (size_t i = 0u; i < len; i++)
     {
         while (reg->CSR_b.TDRE == 0u)
@@ -206,6 +195,11 @@ void ra8p1_uart_emergency_write(const ra8p1_uart_cfg_t *cfg, const uint8_t *data
     }
 
     reg = ra8p1_sci_reg(cfg->channel);
+    if (reg == NULL)
+    {
+        return;
+    }
+
     for (size_t i = 0u; i < len; i++)
     {
         uint32_t spins = 0u;

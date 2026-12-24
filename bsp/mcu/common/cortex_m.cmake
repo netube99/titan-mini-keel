@@ -16,8 +16,14 @@ function(keel_mcu_add_cortex_m)
         "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_fault.c"
         "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_jump.c"
     )
-    if(NOT ARG_NO_SYSTICK AND NOT "${KEEL_TARGET_RUNTIME}" STREQUAL "freertos")
-        list(APPEND _cm_srcs "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_systick.c")
+    if(NOT ARG_NO_SYSTICK)
+        set(_systick_src "${KEEL_CORTEX_M_COMMON_DIR}/cortex_m_systick.c")
+        list(APPEND _cm_srcs "${_systick_src}")
+        if(NOT "${KEEL_TARGET_RUNTIME}" STREQUAL "baremetal")
+            set_source_files_properties("${_systick_src}" PROPERTIES
+                COMPILE_DEFINITIONS "KEEL_CORTEX_M_SYSTICK_NOOP=1"
+            )
+        endif()
     endif()
 
     target_sources(${ARG_TARGET}
@@ -33,5 +39,12 @@ function(keel_mcu_add_cortex_m)
     target_compile_definitions(${ARG_TARGET}
         PRIVATE
             "KEEL_CMSIS_HEADER=\"${ARG_CMSIS_HEADER}\""
+    )
+
+    # Pair with cortex_m_sections.ld.inc + --fatal-warnings so unmapped vendor sections fail
+    # at link time instead of silently inheriting .data Flash LMA.
+    target_link_options(${ARG_TARGET}
+        INTERFACE
+            -Wl,--orphan-handling=warn
     )
 endfunction()
