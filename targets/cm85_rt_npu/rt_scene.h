@@ -1,6 +1,7 @@
 #ifndef TARGETS_CM85_RT_NPU_RT_SCENE_H
 #define TARGETS_CM85_RT_NPU_RT_SCENE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -13,7 +14,7 @@ extern "C"
 #define RT_OUT_W 130u
 #define RT_OUT_H 130u
 #define RT_GBUF_CHANNELS 6u
-#define RT_GBUF_SIZE (RT_LOW_W * RT_LOW_H * RT_GBUF_CHANNELS)
+#define RT_GBUF_SIZE ((size_t)RT_LOW_W * (size_t)RT_LOW_H * (size_t)RT_GBUF_CHANNELS)
 
 /**
  * @brief Render one 65x65 1-spp frame of the ice-rink Christmas tree.

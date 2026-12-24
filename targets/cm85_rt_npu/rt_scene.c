@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #ifdef RT_SCENE_HOST
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -645,7 +646,7 @@ void rt_scene_render_1spp(int8_t *gbuf_out, float time_s, uint32_t frame_idx)
             vec3_t rd = rt_primary_dir(&cam, px, py);
             rt_sample_t s = rt_shade_ray(cam.pos, rd);
             vec3_t rgb = rt_tonemap(s.linear);
-            int8_t *dst = &gbuf_out[((y * RT_LOW_W) + x) * RT_GBUF_CHANNELS];
+            int8_t *dst = &gbuf_out[(((size_t)y * RT_LOW_W) + x) * RT_GBUF_CHANNELS];
 
             dst[0] = rt_quant(rgb.x);
             dst[1] = rt_quant(rgb.y);
@@ -676,7 +677,7 @@ void rt_scene_render_gbuf_f32(float *gbuf_out, float time_s, uint32_t frame_idx)
             vec3_t rd = rt_primary_dir(&cam, px, py);
             rt_sample_t s = rt_shade_ray(cam.pos, rd);
             vec3_t rgb = rt_tonemap(s.linear);
-            float *dst = &gbuf_out[((y * RT_LOW_W) + x) * RT_GBUF_CHANNELS];
+            float *dst = &gbuf_out[(((size_t)y * RT_LOW_W) + x) * RT_GBUF_CHANNELS];
 
             dst[0] = rgb.x;
             dst[1] = rgb.y;
@@ -828,9 +829,11 @@ static int rt_write_dataset(const char *dir, int n_angles, int n_seeds, int spp)
     }
     else
     {
-        for (int i = 0; (rc == 0) && (i < n_angles); i++)
+        for (unsigned i = 0u; (rc == 0) && (i < (unsigned)n_angles); i++)
         {
-            float time_s = ((float)i / (float)n_angles) * (2.0f * RT_PI) / RT_SPIN;
+            /* Reason: parser already rejects n_angles < 1; taint analysis does not track that. */
+            /* NOLINTNEXTLINE(clang-analyzer-optin.taint.TaintedDiv) */
+            float time_s = ((float)i / (float)n_angles) * ((2.0f * RT_PI) / RT_SPIN);
 
             rt_scene_render_target_f32(rgb, time_s, spp);
             for (int s = 0; (rc == 0) && (s < n_seeds); s++)
@@ -846,9 +849,9 @@ static int rt_write_dataset(const char *dir, int n_angles, int n_seeds, int spp)
                     rc = rt_fail("write target");
                 }
             }
-            if ((rc == 0) && (((i & 15) == 0) || (i + 1 == n_angles)))
+            if ((rc == 0) && (((i & 15u) == 0u) || ((int)i + 1 == n_angles)))
             {
-                (void)fprintf(stderr, "gen %d/%d\n", i + 1, n_angles);
+                (void)fprintf(stderr, "gen %u/%d\n", i + 1u, n_angles);
             }
         }
     }
@@ -879,7 +882,7 @@ static int rt_preview(void)
     {
         for (uint32_t x = 0u; x < RT_LOW_W; x++)
         {
-            int8_t *p = &q[((y * RT_LOW_W) + x) * RT_GBUF_CHANNELS];
+            int8_t *p = &q[(((size_t)y * RT_LOW_W) + x) * RT_GBUF_CHANNELS];
             float r = ((float)p[0] - (float)RT_Q_IN_ZP) * RT_Q_IN_SCALE;
             float g = ((float)p[1] - (float)RT_Q_IN_ZP) * RT_Q_IN_SCALE;
             float b = ((float)p[2] - (float)RT_Q_IN_ZP) * RT_Q_IN_SCALE;
@@ -894,11 +897,36 @@ static int rt_preview(void)
     return 0;
 }
 
+static int rt_parse_positive(const char *text, int *out)
+{
+    char *end = NULL;
+    long value = 0;
+
+    errno = 0;
+    value = strtol(text, &end, 10);
+    if ((end == text) || (*end != '\0') || (errno != 0) || (value < 1) || (value > 1000000L))
+    {
+        return -1;
+    }
+    *out = (int)value;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if ((argc == 6) && (strcmp(argv[1], "gen") == 0))
     {
-        return rt_write_dataset(argv[2], atoi(argv[3]), atoi(argv[4]), atoi(argv[5]));
+        int n_angles = 0;
+        int n_seeds = 0;
+        int spp = 0;
+
+        if ((rt_parse_positive(argv[3], &n_angles) != 0) ||
+            (rt_parse_positive(argv[4], &n_seeds) != 0) || (rt_parse_positive(argv[5], &spp) != 0))
+        {
+            (void)fprintf(stderr, "usage: rt_scene [preview | gen DIR ANGLES SEEDS SPP]\n");
+            return 2;
+        }
+        return rt_write_dataset(argv[2], n_angles, n_seeds, spp);
     }
     if ((argc == 2) && (strcmp(argv[1], "preview") == 0))
     {

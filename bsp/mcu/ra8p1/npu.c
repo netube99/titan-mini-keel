@@ -89,6 +89,7 @@ void ICU0_IRQHandler(void)
 }
 
 /* Reason: Arm Ethos-U driver weak cache hook override for Cortex-M85 D-Cache coherency. */
+/* NOLINTNEXTLINE(readability-non-const-parameter) */
 void ethosu_flush_dcache(uint32_t *p, size_t bytes)
 {
     if ((SCB->CCR & SCB_CCR_DC_Msk) == 0u)
@@ -109,6 +110,7 @@ void ethosu_flush_dcache(uint32_t *p, size_t bytes)
 }
 
 /* Reason: Arm Ethos-U driver weak cache hook override for Cortex-M85 D-Cache coherency. */
+/* NOLINTNEXTLINE(readability-non-const-parameter) */
 void ethosu_invalidate_dcache(uint32_t *p, size_t bytes)
 {
     if ((SCB->CCR & SCB_CCR_DC_Msk) == 0u)
@@ -150,9 +152,12 @@ keel_err_t ra8p1_npu_init(void)
     ethosu_set_basep_cache_mask(&g_npu_drv, 0x06u, 0x06u);
 
     R_ICU->IELSR[RA8P1_NPU_ICU_SLOT] = (uint32_t)ELC_EVENT_NPU_IRQ;
-    NVIC_SetPriority((IRQn_Type)RA8P1_NPU_ICU_SLOT, RA8P1_NPU_IRQ_PRIO);
-    NVIC_ClearPendingIRQ((IRQn_Type)RA8P1_NPU_ICU_SLOT);
-    NVIC_EnableIRQ((IRQn_Type)RA8P1_NPU_ICU_SLOT);
+    /* Reason: slot 0 is a device IRQ. The tidy bridge enum only lists system exceptions. */
+    IRQn_Type npu_irq =
+        (IRQn_Type)RA8P1_NPU_ICU_SLOT; /* NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange) */
+    NVIC_SetPriority(npu_irq, RA8P1_NPU_IRQ_PRIO);
+    NVIC_ClearPendingIRQ(npu_irq);
+    NVIC_EnableIRQ(npu_irq);
 
     g_npu_ready = true;
     return KEEL_OK;
